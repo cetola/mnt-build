@@ -1,0 +1,51 @@
+From d11b234fd7eb6ec2006ed58d7e3dea803e093ae9 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sat, 28 Nov 2026 19:16:58 +0000
+Subject: [PATCH] drm/imagination: add a module parameter to set the core clock
+
+The SpacemiT K1 leaves the GPU at 307.2 MHz, while the vendor kernel runs
+it at 614.4 MHz. The clock only changes while it is enabled, so
+assigned-clock-rates cannot set it. Add core_clk_hz to set the rate at
+power on, for measuring on the K1. It does nothing unless given.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/gpu/drm/imagination/pvr_power.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/drivers/gpu/drm/imagination/pvr_power.c b/drivers/gpu/drm/imagination/pvr_power.c
+index c7c160913d7cc..5d0a994a122d6 100644
+--- a/drivers/gpu/drm/imagination/pvr_power.c
++++ b/drivers/gpu/drm/imagination/pvr_power.c
+@@ -270,6 +270,11 @@ static int pvr_power_init_manual(struct pvr_device *pvr_dev)
+ 	return 0;
+ }
+ 
++static unsigned long pvr_core_clk_hz;
++module_param_named(core_clk_hz, pvr_core_clk_hz, ulong, 0400);
++MODULE_PARM_DESC(core_clk_hz,
++		 "Set the GPU core clock to this rate at power on (0: leave it)");
++
+ static int pvr_power_on_sequence_manual(struct pvr_device *pvr_dev)
+ {
+ 	int err;
+@@ -300,6 +305,16 @@ static int pvr_power_on_sequence_manual(struct pvr_device *pvr_dev)
+ 	if (err)
+ 		goto err_mem_clk_disable;
+ 
++	/* Some clocks only change while enabled, so not before this. */
++	if (pvr_core_clk_hz) {
++		err = clk_set_rate(pvr_dev->core_clk, pvr_core_clk_hz);
++		if (err)
++			drm_warn(from_pvr_device(pvr_dev),
++				 "cannot set the core clock: %d\n", err);
++		drm_info_once(from_pvr_device(pvr_dev), "core clock %lu Hz\n",
++			      clk_get_rate(pvr_dev->core_clk));
++	}
++
+ 	return 0;
+ 
+ err_mem_clk_disable:
+-- 
+2.43.0
+

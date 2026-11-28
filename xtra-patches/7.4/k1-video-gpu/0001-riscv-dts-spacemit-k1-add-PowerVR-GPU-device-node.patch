@@ -1,0 +1,46 @@
+From b1f0d38ff1365f5e63b09a8a812b189a192fd8a1 Mon Sep 17 00:00:00 2001
+From: Iker Pedrosa <ikerpedrosam@gmail.com>
+Date: Wed, 18 Nov 2026 19:59:01 +0100
+Subject: [PATCH] riscv: dts: spacemit: k1: add PowerVR GPU device node
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Add PowerVR Rogue GPU device node for SpacemiT K1 SoC.
+
+The GPU is integrated within the SoC and enabled by default.
+
+Signed-off-by: Iker Pedrosa <ikerpedrosam@gmail.com>
+Tested-by: Frédéric Mahé <frederic.mahe@cirad.fr> # BPI-F3
+Reviewed-by: Yixun Lan <dlan@kernel.org>
+Reviewed-by: Troy Mitchell <troy.mitchell@linux.spacemit.com>
+Link: https://lore.kernel.org/all/20261118-orangepi-gpu-v2-1-f68676f844eb@gmail.com/
+[ rebased onto the K1 display nodes carried here ]
+---
+ arch/riscv/boot/dts/spacemit/k1.dtsi | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/arch/riscv/boot/dts/spacemit/k1.dtsi b/arch/riscv/boot/dts/spacemit/k1.dtsi
+index e49016fd0d016..6b4d6b3737a18 100644
+--- a/arch/riscv/boot/dts/spacemit/k1.dtsi
++++ b/arch/riscv/boot/dts/spacemit/k1.dtsi
+@@ -1213,6 +1213,16 @@ dpu_out: endpoint {
+ 					};
+ 				};
+ 			};
++
++			gpu: gpu@cac00000 {
++				compatible = "spacemit,k1-gpu", "img,img-bxe-2-32", "img,img-rogue";
++				reg = <0x0 0xcac00000 0x0 0x80000>;
++				interrupts = <75>;
++				clocks = <&syscon_apmu CLK_GPU>;
++				clock-names = "core";
++				resets = <&syscon_apmu RESET_GPU>;
++				power-domains = <&syscon_apmu K1_PMDOMAIN_GPU>;
++			};
+ 		};
+ 
+ 		network-bus {
+-- 
+2.43.0
+
