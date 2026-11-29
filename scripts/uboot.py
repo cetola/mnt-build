@@ -128,10 +128,10 @@ class UBootManager:
         print(f"[uboot] Cloning {repo_url} ...")
         subprocess.run(["git", "clone", repo_url, str(checkout_dir)], check=True)
 
-        # Detached HEAD, so accidental commits are obvious.
-        print(f"[uboot] Checking out {info.tag} ...")
+        branch = f"mnt-build/{info.tag}"
+        print(f"[uboot] Creating branch {branch} at {info.tag} ...")
         subprocess.run(
-            ["git", "-C", str(checkout_dir), "checkout", "--detach", info.tag],
+            ["git", "-C", str(checkout_dir), "switch", "--no-track", "-c", branch, info.tag],
             check=True,
         )
 
