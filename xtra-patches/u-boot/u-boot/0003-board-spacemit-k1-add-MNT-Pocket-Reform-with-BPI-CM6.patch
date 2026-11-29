@@ -1,14 +1,9 @@
-From b7aaa0276b2b200e9d2cdb09122c67331c34a777 Mon Sep 17 00:00:00 2001
+From 25c2b53dac04563a885569b12a6184bfc81edc02 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Thu, 26 Nov 2026 00:14:02 +0000
-Subject: [PATCH 2/3] board: spacemit: k1: add MNT Pocket Reform with BPI-CM6
+Subject: [PATCH] board: spacemit: k1: add MNT Pocket Reform with BPI-CM6
 
-Remove USB2 nodes the k1.dtsi lacks. The SD card is reached through
-3.3 V level shifters, so the DT sets no-1-8-v and 25 MHz. The native
-card detect is not wired. SPL and U-Boot treat the card as present.
-
-The K1 config sets no load addresses, so the board environment adds
-them for extlinux boot. The kernel gets 224 MiB before the DTB.
+Add the MNT Pocket Reform with the BPI-CM6.
 
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---

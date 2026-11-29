@@ -279,7 +279,6 @@
 	status = "okay";
 };
 
-#ifdef K1_HAS_DSI
 /* internal panel */
 &dpu {
 	status = "okay";
@@ -309,4 +308,3 @@
 		remote-endpoint = <&panel_in>;
 	};
 };
-#endif

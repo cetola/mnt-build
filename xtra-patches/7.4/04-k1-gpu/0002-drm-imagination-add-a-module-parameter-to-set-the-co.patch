@@ -1,12 +1,10 @@
-From d11b234fd7eb6ec2006ed58d7e3dea803e093ae9 Mon Sep 17 00:00:00 2001
+From 519a8a22950e9dcc99ba1398b922375edf908ec7 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Sat, 28 Nov 2026 19:16:58 +0000
 Subject: [PATCH] drm/imagination: add a module parameter to set the core clock
 
-The SpacemiT K1 leaves the GPU at 307.2 MHz, while the vendor kernel runs
-it at 614.4 MHz. The clock only changes while it is enabled, so
-assigned-clock-rates cannot set it. Add core_clk_hz to set the rate at
-power on, for measuring on the K1. It does nothing unless given.
+Add a core_clk_hz module parameter, as the K1 GPU otherwise runs at half
+the vendor kernel's clock.
 
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---

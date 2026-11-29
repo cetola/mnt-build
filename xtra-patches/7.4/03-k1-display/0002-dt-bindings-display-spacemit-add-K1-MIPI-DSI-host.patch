@@ -1,9 +1,9 @@
-From cccda5ffb7d758260b209512c5391e3083732208 Mon Sep 17 00:00:00 2001
+From 80863164ed0b296d314be8d05bface2ac52aa130 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Fri, 27 Nov 2026 21:56:50 +0000
-Subject: [PATCH 3/5] dt-bindings: display: spacemit: add K1 MIPI DSI host
+Subject: [PATCH] dt-bindings: display: spacemit: add K1 MIPI DSI host
 
-Describe the DSI host controller of the SpacemiT K1 SoC.
+Add the binding for the SpacemiT K1 MIPI DSI host controller.
 
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
@@ -145,3 +145,6 @@ index 0000000000000..e4a7994957dd8
 +            };
 +        };
 +    };
+-- 
+2.43.0
+

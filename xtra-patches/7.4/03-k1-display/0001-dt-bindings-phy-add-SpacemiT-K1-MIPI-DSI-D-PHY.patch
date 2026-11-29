@@ -1,11 +1,9 @@
-From 86374580937c0969c47abd7440907163030fae89 Mon Sep 17 00:00:00 2001
+From a8f902631ba1472868c0be2b56f477e47b109f0d Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Fri, 27 Nov 2026 21:05:16 +0000
-Subject: [PATCH 1/2] dt-bindings: phy: add SpacemiT K1 MIPI DSI D-PHY
+Subject: [PATCH] dt-bindings: phy: add SpacemiT K1 MIPI DSI D-PHY
 
-Describe the transmit-only MIPI D-PHY behind the DSI host controller of
-the SpacemiT K1 SoC. Its registers directly follow those of the host
-controller.
+Add the binding for the SpacemiT K1 MIPI DSI D-PHY.
 
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
@@ -92,3 +90,6 @@ index 0000000000000..d60f2b4902da8
 +        avdd12-supply = <&reg_dsi_1v2>;
 +        #phy-cells = <0>;
 +    };
+-- 
+2.43.0
+

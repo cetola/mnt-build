@@ -1,17 +1,10 @@
-From 8bfd56e2c4cdbd1b29b0ef2e337701f03e2506f7 Mon Sep 17 00:00:00 2001
+From 3a723524302b027e01374d0bac13b73451cff3ba Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Thu, 26 Nov 2026 00:14:02 +0000
-Subject: [PATCH 3/3] mmc: spacemit: keep the base clock when max-frequency is
+Subject: [PATCH] mmc: spacemit: keep the base clock when max-frequency is
  lower
 
-Probe sets the io clock, which is the SDHCI base clock, to the
-max-frequency value. A board that caps the SD bus below the 204.8 MHz
-base clock then runs the controller from a slow base clock, and reads
-fail. The binding defines max-frequency as the bus limit.
-
-Keep the io clock at least at 204.8 MHz and pass max-frequency to
-sdhci_setup_cfg() as the bus limit only. Boards that set 204.8 MHz or
-more see no change.
+Keep the 204.8 MHz base clock when max-frequency sets a lower bus limit.
 
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---

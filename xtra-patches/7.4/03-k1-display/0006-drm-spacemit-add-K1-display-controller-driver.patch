@@ -1,17 +1,10 @@
-From 1fba06e1e020c8351ce2994d9afd6edcf90f3ec3 Mon Sep 17 00:00:00 2001
+From e439668a816798d3dbc19935185a614077652bcd Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Fri, 27 Nov 2026 23:49:59 +0000
 Subject: [PATCH] drm/spacemit: add K1 display controller driver
 
-Add a driver for the display controller of the SpacemiT K1: one CRTC
-with a linear XRGB8888 primary plane, feeding the DSI host through read
-channel 1, composer 2 and output control 2.
-
-Registers are written directly, and buffers are contiguous and read with
-the display MMU bypassed, which the vendor driver does not do on the
-hardware tested. Apart from that and the background colour, the register
-values computed for a 1200x1920 panel match those of the working vendor
-driver.
+Add a driver for the K1 display controller, with one XRGB8888 plane
+feeding the DSI host.
 
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
@@ -966,3 +959,6 @@ index 0000000000000..da135b4dec5a2
 +
 +MODULE_DESCRIPTION("SpacemiT K1 display controller driver");
 +MODULE_LICENSE("GPL");
+-- 
+2.43.0
+
