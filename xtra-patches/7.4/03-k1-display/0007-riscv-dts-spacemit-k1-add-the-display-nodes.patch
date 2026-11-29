@@ -1,4 +1,4 @@
-From 2af79af3fbb6b5900451acf14e60e85c4727735c Mon Sep 17 00:00:00 2001
+From 06f04745bd00997dd38fe8e6ef28614eadfbc3e3 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Fri, 27 Nov 2026 23:49:59 +0000
 Subject: [PATCH] riscv: dts: spacemit: k1: add the display nodes
@@ -7,11 +7,11 @@ Add the D-PHY, DSI host and display controller nodes.
 
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
- arch/riscv/boot/dts/spacemit/k1.dtsi | 75 ++++++++++++++++++++++++++++
- 1 file changed, 75 insertions(+)
+ arch/riscv/boot/dts/spacemit/k1.dtsi | 74 ++++++++++++++++++++++++++++
+ 1 file changed, 74 insertions(+)
 
 diff --git a/arch/riscv/boot/dts/spacemit/k1.dtsi b/arch/riscv/boot/dts/spacemit/k1.dtsi
-index 1d82028a16192..8b6d345245a54 100644
+index 1d82028a16192..56a51c57b3b89 100644
 --- a/arch/riscv/boot/dts/spacemit/k1.dtsi
 +++ b/arch/riscv/boot/dts/spacemit/k1.dtsi
 @@ -5,6 +5,7 @@
@@ -22,14 +22,13 @@ index 1d82028a16192..8b6d345245a54 100644
  
  #include "k1-pdma.h"
  
-@@ -890,6 +891,56 @@ pll: clock-controller@d4090000 {
+@@ -890,6 +891,55 @@ pll: clock-controller@d4090000 {
  			#clock-cells = <1>;
  		};
  
 +		mipi_dsi: dsi@d421a800 {
 +			compatible = "spacemit,k1-mipi-dsi";
-+			reg = <0x0 0xd421a800 0x0 0x180>,
-+			      <0x0 0xd421a1a8 0x0 0x14>;
++			reg = <0x0 0xd421a800 0x0 0x180>;
 +			clocks = <&syscon_apmu CLK_DPU_HCLK>,
 +				 <&syscon_apmu CLK_DPU_MCLK>,
 +				 <&syscon_apmu CLK_DPU_ESC>;
@@ -79,7 +78,7 @@ index 1d82028a16192..8b6d345245a54 100644
  		syscon_apmu: system-controller@d4282800 {
  			compatible = "spacemit,k1-syscon-apmu";
  			reg = <0x0 0xd4282800 0x0 0x400>;
-@@ -1135,6 +1186,30 @@ multimedia-bus {
+@@ -1135,6 +1185,30 @@ multimedia-bus {
  			#size-cells = <2>;
  			dma-ranges = <0x0 0x00000000 0x0 0x00000000 0x0 0x80000000>,
  				     <0x0 0x80000000 0x1 0x00000000 0x3 0x80000000>;
