@@ -13,6 +13,7 @@ __pycache__/
 /headers-extmod
 /image-gen
 scripts/arm-libs-staging/
+scripts/riscv-libs-staging/
 /uboot/
 /barebox/
 barebox*.log
