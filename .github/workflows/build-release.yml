@@ -4,16 +4,18 @@ on:
   push:
     tags:
       - '*-x86_64'
+      - '*-riscv64'
   workflow_dispatch:
     inputs:
       arch:
-        description: Target architecture, e.g. arm64 or x86_64
+        description: Target architecture when run on main (a tag's suffix picks it otherwise)
         required: true
         default: arm64
         type: choice
         options:
           - arm64
           - x86_64
+          - riscv
 
 permissions:
   contents: write
@@ -31,58 +33,9 @@ jobs:
 
       - name: Resolve build configuration
         id: build_config
-        run: |
-          set -euo pipefail
-          REF_NAME="${GITHUB_REF_NAME}"
-          REF="${GITHUB_REF}"
-          EVENT_NAME="${GITHUB_EVENT_NAME}"
-          release_arch="arm64"
-          cross_compile="aarch64-linux-gnu-"
-          prerelease="false"
-          BUILD_VERSION="$(python3 - <<'PY'
-          import sys
-          sys.path.insert(0, 'scripts')
-          from config import DEFAULT_KERNEL_VERSION, DEFAULT_LOCALVERSION_REV
-          print(f"{DEFAULT_KERNEL_VERSION}.reform{DEFAULT_LOCALVERSION_REV}")
-          PY
-          )"
-
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            ARCH_INPUT="$(printf '%s' '${{ github.event.inputs.arch }}' | tr -d '\r\n')"
-
-            if [[ "$REF" == "refs/heads/main" ]]; then
-              if [[ "$ARCH_INPUT" == "x86_64" ]]; then
-                release_arch="x86_64"
-                cross_compile="none"
-              fi
-            elif [[ "$REF" != refs/tags/* ]]; then
-              echo "workflow_dispatch must target main or a tag" >&2
-              exit 1
-            fi
-          elif [[ "$REF_NAME" == *-x86_64 || "$REF_NAME" == *-x86 ]]; then
-            release_arch="x86_64"
-            cross_compile="none"
-          fi
-
-          if [[ "$REF" == refs/tags/pre-* ]]; then
-            prerelease="true"
-          fi
-
-          if [[ "${release_arch}" == "x86_64" ]]; then
-            RELEASE_TAG="${BUILD_VERSION}-x86_64"
-          else
-            RELEASE_TAG="${BUILD_VERSION}-aarch64"
-          fi
-
-          if [[ "$REF" == refs/tags/* ]]; then
-            RELEASE_TAG="${REF_NAME}"
-          fi
-
-          echo "arch=${release_arch}" >> "$GITHUB_OUTPUT"
-          echo "cross_compile=${cross_compile}" >> "$GITHUB_OUTPUT"
-          echo "build_version=${BUILD_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "prerelease=${prerelease}" >> "$GITHUB_OUTPUT"
+        env:
+          ARCH_INPUT: ${{ github.event.inputs.arch }}
+        run: scripts/release-config.sh >> "$GITHUB_OUTPUT"
 
       - name: Print resolved build configuration
         run: |
