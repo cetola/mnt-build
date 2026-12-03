@@ -787,6 +787,25 @@ class KernelRepo:
         self.logger.info(f"Next, build and test it: mnt-build build{flag} --skip-git-ops{olddefconfig}")
         self.logger.info(f"Then tag it: mnt-build dev-kernel tag{flag}")
 
+    def _require_release_ancestor(self):
+        """Refuse a HEAD that does not contain the release it is named for.
+
+        'make kernelversion' only reads the Makefile, which a cherry-pick or a
+        hand edit can bump without the rest of the release.
+        """
+        release = f"v{self.config.version}"
+        self._ensure_upstream_tag(release)
+        result = self.run_command(
+            ['git', 'merge-base', '--is-ancestor', f'refs/tags/{release}', 'HEAD'],
+            cwd=self.config.linux_dir, check=False, log_cmd=False
+        )
+        if result.returncode != 0:
+            raise BuildError(
+                f"HEAD in {self.config.linux_dir} is not based on {release}, so it is not "
+                f"tagged. See what it is missing with:\n"
+                f"  git -C {self.config.linux_dir} log --oneline HEAD..{release}"
+            )
+
     def tag(self, mnt_base: Optional[str] = None):
         linux_dir = self.config.linux_dir
         if not (linux_dir / ".git").exists():
@@ -814,6 +833,7 @@ class KernelRepo:
                     f"'mnt-build dev-kernel fetch', or tag a changed stack with {next_rev}."
                 )
         self.check_kernel_version()
+        self._require_release_ancestor()
 
         result = self.run_command(
             ['git', 'symbolic-ref', '--short', '-q', 'HEAD'], cwd=linux_dir, check=False, log_cmd=False
