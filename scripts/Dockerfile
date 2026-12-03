@@ -32,6 +32,10 @@ WORKDIR /home/${USERNAME}/mnt-build
 # instruction is a no-op.
 COPY arm-libs-staging/ /usr/aarch64-linux-gnu/
 
+# The same for riscv64, from Arch Linux RISC-V, with --with-riscv-libs. Arch's
+# riscv64 cross toolchain searches usr/ under its sysroot.
+COPY riscv-libs-staging/ /usr/riscv64-linux-gnu/usr/
+
 RUN set -euo pipefail && \
     cd /tmp && \
     git clone https://aur.archlinux.org/yay.git && \

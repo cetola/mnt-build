@@ -149,7 +149,8 @@ jobs:
           ssh -i ~/.ssh/id_rsa ubuntu@${{ steps.launch-instance.outputs.public_ip }} << 'EOF'
             set -euo pipefail
             sudo apt-get update
-            sudo apt-get install -y docker.io
+            # bsdtar, for build-container.sh --with-riscv-libs
+            sudo apt-get install -y docker.io libarchive-tools
             sudo systemctl start docker
             sudo usermod -aG docker ubuntu
             cd ~
@@ -165,7 +166,7 @@ jobs:
           ssh ubuntu@${{ steps.launch-instance.outputs.public_ip }} << 'EOF'
             cd ~/mnt-build/scripts
             chmod +x build-container.sh run-container.sh
-            ./build-container.sh --uid $(id -u)
+            ./build-container.sh --uid $(id -u) ${{ steps.build_config.outputs.arch == 'riscv' && '--with-riscv-libs' || '' }}
           EOF
 
       - name: Run build-auto.py on instance

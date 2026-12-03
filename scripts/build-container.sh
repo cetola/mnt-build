@@ -5,6 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ARM_STAGING="${SCRIPT_DIR}/arm-libs-staging"
+RISCV_STAGING="${SCRIPT_DIR}/riscv-libs-staging"
 TMPWORK=""
 
 # CONTAINER_ENGINE overrides. Otherwise docker wins if both are installed.
@@ -20,7 +21,7 @@ if [ -z "${CONTAINER_ENGINE:-}" ]; then
     fi
 fi
 
-# ARM_STAGING is left behind on failure so the caller can inspect it.
+# A staging directory is left behind on failure so the caller can inspect it.
 cleanup_tmpwork() {
     [ -z "${TMPWORK}" ] || rm -rf "${TMPWORK}"
 }
@@ -33,12 +34,19 @@ ALARM_MIRRORS=(
     "http://sg.mirror.archlinuxarm.org/aarch64"
 )
 
-# Tries every mirror for <repo>/<pkg>, writes the tarball to <outfile>.
-# <workdir> must be a private scratch directory, it holds repo.db.
-# Returns 1 if no mirror has the package.
-try_download_alarm_pkg() {
-    local repo="$1" pkg="$2" outfile="$3" workdir="$4"
-    for mirror in "${ALARM_MIRRORS[@]}"; do
+RISCV_MIRRORS=(
+    "https://riscv.mirror.pkgbuild.com/repo"
+    "https://archriscv.felixc.at/repo"
+)
+
+# Tries every mirror in the array named <mirrors> for <repo>/<pkg>, writes the
+# tarball to <outfile>. <workdir> must be a private scratch directory, it holds
+# repo.db. Returns 1 if no mirror has the package.
+try_download_pkg() {
+    local -n mirrors="$1"
+    local repo="$2" pkg="$3" outfile="$4" workdir="$5"
+    local mirror
+    for mirror in "${mirrors[@]}"; do
         curl -fsSL "${mirror}/${repo}/${repo}.db" -o "${workdir}/repo.db" 2>/dev/null || continue
         local entry file="" desc
         # The entry directory is name-version-release, so a prefix also matches
@@ -58,22 +66,25 @@ try_download_alarm_pkg() {
 }
 
 # Each call gets its own scratch subdir, so calls can run concurrently.
-install_alarm_libs() {
-    local repo="$1" pkg="$2"
+install_libs() {
+    local mirror_list="$1" staging="$2" repo="$3" pkg="$4"
     local workdir
     workdir="$(mktemp -d "${TMPWORK}/${pkg}.XXXXXX")"
-    try_download_alarm_pkg "${repo}" "${pkg}" "${workdir}/pkg.tar" "${workdir}" || return 1
+    try_download_pkg "${mirror_list}" "${repo}" "${pkg}" "${workdir}/pkg.tar" "${workdir}" || return 1
     mkdir "${workdir}/pkg-dir"
     bsdtar --no-same-owner -xf "${workdir}/pkg.tar" -C "${workdir}/pkg-dir"
     find "${workdir}/pkg-dir/usr/lib" -maxdepth 1 -name 'lib*.so*' \
-        -exec cp -a {} "${ARM_STAGING}/lib/" \;
+        -exec cp -a {} "${staging}/lib/" \;
 }
 
-prepare_arm_libs() {
-    echo "Preparing aarch64 sysroot libs in ${ARM_STAGING} ..."
+# <arch> <name of the mirror array> <staging directory>
+prepare_cross_libs() {
+    local arch="$1" mirror_list="$2" staging="$3"
+    echo "Preparing ${arch} sysroot libs in ${staging} ..."
+    rm -rf "${TMPWORK}"
     TMPWORK="$(mktemp -d)"
-    rm -rf "${ARM_STAGING}"
-    mkdir -p "${ARM_STAGING}/lib" "${ARM_STAGING}/include"
+    rm -rf "${staging}"
+    mkdir -p "${staging}/lib" "${staging}/include"
 
     # All four packages are independent. Fetch them in parallel.
     local pids=()
@@ -81,30 +92,30 @@ prepare_arm_libs() {
     {
         local workdir
         workdir="$(mktemp -d "${TMPWORK}/openssl.XXXXXX")"
-        try_download_alarm_pkg "core" "openssl" "${workdir}/pkg.tar" "${workdir}" \
+        try_download_pkg "${mirror_list}" "core" "openssl" "${workdir}/pkg.tar" "${workdir}" \
             || { echo "ERROR: openssl not resolved from any mirror" >&2; exit 1; }
         mkdir "${workdir}/pkg-dir"
         bsdtar --no-same-owner -xf "${workdir}/pkg.tar" -C "${workdir}/pkg-dir"
-        cp -a "${workdir}/pkg-dir/usr/include/openssl" "${ARM_STAGING}/include/"
+        cp -a "${workdir}/pkg-dir/usr/include/openssl" "${staging}/include/"
         find "${workdir}/pkg-dir/usr/lib" -maxdepth 1 \
-            \( -name 'libssl*' -o -name 'libcrypto*' \) -exec cp -a {} "${ARM_STAGING}/lib/" \;
+            \( -name 'libssl*' -o -name 'libcrypto*' \) -exec cp -a {} "${staging}/lib/" \;
     } &
     pids+=($!)
 
     {
-        install_alarm_libs "core" "zlib" \
+        install_libs "${mirror_list}" "${staging}" "core" "zlib" \
             || { echo "ERROR: zlib not resolved from any mirror" >&2; exit 1; }
     } &
     pids+=($!)
 
     {
-        install_alarm_libs "core" "zstd" \
+        install_libs "${mirror_list}" "${staging}" "core" "zstd" \
             || { echo "ERROR: zstd not resolved from any mirror" >&2; exit 1; }
     } &
     pids+=($!)
 
     {
-        install_alarm_libs "core" "brotli" \
+        install_libs "${mirror_list}" "${staging}" "core" "brotli" \
             || { echo "ERROR: brotli not resolved from any mirror" >&2; exit 1; }
     } &
     pids+=($!)
@@ -117,17 +128,18 @@ prepare_arm_libs() {
 
     local missing=0
     for lib in libssl.so libcrypto.so libz.so libzstd.so libbrotlidec.so; do
-        ls "${ARM_STAGING}/lib/${lib}"* >/dev/null 2>&1 \
+        ls "${staging}/lib/${lib}"* >/dev/null 2>&1 \
             || { echo "ERROR: ${lib} missing from staging" >&2; missing=1; }
     done
     [ "${missing}" -eq 0 ] || return 1
 
-    echo "aarch64 sysroot libs ready."
+    echo "${arch} sysroot libs ready."
 }
 
 # ── argument parsing ──────────────────────────────────────────────────────────
 
 WITH_ARM_LIBS=false
+WITH_RISCV_LIBS=false
 NO_CACHE=false
 BUILD_ARGS=()
 
@@ -145,13 +157,17 @@ while [[ $# -gt 0 ]]; do
             WITH_ARM_LIBS=true
             shift
             ;;
+        --with-riscv-libs)
+            WITH_RISCV_LIBS=true
+            shift
+            ;;
         --no-cache)
             NO_CACHE=true
             shift
             ;;
         *)
             echo "Unknown option: $1"
-            echo "Usage: $0 [--uid UID] [--username USERNAME] [--with-arm-libs] [--no-cache]"
+            echo "Usage: $0 [--uid UID] [--username USERNAME] [--with-arm-libs] [--with-riscv-libs] [--no-cache]"
             exit 1
             ;;
     esac
@@ -159,10 +175,17 @@ done
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
+# The Dockerfile copies both directories, so each must exist even when empty.
 if [ "${WITH_ARM_LIBS}" = true ]; then
-    prepare_arm_libs
+    prepare_cross_libs aarch64 ALARM_MIRRORS "${ARM_STAGING}"
 else
     mkdir -p "${ARM_STAGING}/lib" "${ARM_STAGING}/include"
+fi
+
+if [ "${WITH_RISCV_LIBS}" = true ]; then
+    prepare_cross_libs riscv64 RISCV_MIRRORS "${RISCV_STAGING}"
+else
+    mkdir -p "${RISCV_STAGING}/lib" "${RISCV_STAGING}/include"
 fi
 
 if [ "${NO_CACHE}" = false ]; then
@@ -176,4 +199,4 @@ BUILD_FLAGS=()
 cd "${SCRIPT_DIR}"
 "${CONTAINER_ENGINE}" build "${BUILD_FLAGS[@]}" -t arch-kernel-builder "${BUILD_ARGS[@]}" . 2>&1 | tee container-build.log
 
-rm -rf "${ARM_STAGING}"
+rm -rf "${ARM_STAGING}" "${RISCV_STAGING}"
