@@ -316,8 +316,11 @@ class BuildConfig:
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         localversion = f"-{DEFAULT_LOCALVERSION_NAME}{localversion_rev}"
         parsed = parse_kernel_version(version)
-        # An rc reports itself as 7.4.0-rc1.
-        release_base = f"{parsed[0]}.{parsed[1]}.{parsed[2]}-rc{parsed[3]}" if parsed and parsed[3] else version
+        # The kernel always reports three numbers: 7.4 is 7.4.0, 7.4-rc1 is 7.4.0-rc1.
+        release_base = version
+        if parsed:
+            major, minor, patch, rc = parsed
+            release_base = f"{major}.{minor}.{patch}" + (f"-rc{rc}" if rc else "")
         kernel_release = f"{release_base}{localversion}"
         build_version = f"{version}.{DEFAULT_LOCALVERSION_NAME}{localversion_rev}"
         tar_arch = log_arch_name_for_arch(arch)
