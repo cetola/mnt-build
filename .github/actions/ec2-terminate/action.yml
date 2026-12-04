@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+name: Terminate EC2 build instance
+description: >-
+  Terminate an instance started by the ec2-launch action. Call it with
+  "if: always()". Needs the AWS credentials that ec2-launch configured.
+
+inputs:
+  instance-id:
+    description: ID of the instance. Empty if none was launched.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Terminate instance
+      shell: bash
+      env:
+        INSTANCE_ID: ${{ inputs.instance-id }}
+      run: |
+        if [[ -z "$INSTANCE_ID" ]]; then
+          echo "No instance to terminate"
+          exit 0
+        fi
+        aws ec2 terminate-instances --instance-ids "$INSTANCE_ID"

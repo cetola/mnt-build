@@ -40,89 +40,22 @@ jobs:
     runs-on: ubuntu-26.04
 
     steps:
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
+      # The local actions below are read from the checkout.
+      - name: Checkout repository
+        uses: actions/checkout@v7
         with:
+          fetch-depth: 1
+          submodules: false
+
+      - name: Launch EC2 instance
+        id: launch-instance
+        uses: ./.github/actions/ec2-launch
+        with:
+          instance-arch: aarch64
+          volume-size: 80
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-west-2
-
-      - name: Setup SSH key
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-
-      - name: Launch EC2 ARM instance
-        id: launch-instance
-        run: |
-          set -euo pipefail
-          AVAILABILITY_ZONES=("us-west-2a" "us-west-2b" "us-west-2c" "us-west-2d")
-          INSTANCE_ID=""
-
-          ARM64_AMI=$(aws ssm get-parameter \
-            --name /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id \
-            --query 'Parameter.Value' \
-            --output text)
-          echo "Using AMI: $ARM64_AMI"
-
-          echo "Attempting to launch instance (AWS-selected zone)..."
-          OUTPUT=$(aws ec2 run-instances \
-            --image-id "$ARM64_AMI" \
-            --instance-type c7g.8xlarge \
-            --key-name github-actions-runner \
-            --security-group-ids sg-09c18dc7c46327e69 \
-            --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":80,"VolumeType":"gp3"}}]' \
-            --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=github-runner-arm64}]' \
-            --query 'Instances[0].InstanceId' \
-            --output text 2>&1 || true)
-
-          if [[ "$OUTPUT" != i-* ]]; then
-            echo "First attempt failed, trying explicit AZs..."
-            for AZ in "${AVAILABILITY_ZONES[@]}"; do
-              OUTPUT=$(aws ec2 run-instances \
-                --image-id "$ARM64_AMI" \
-                --instance-type c7g.8xlarge \
-                --key-name github-actions-runner \
-                --security-group-ids sg-09c18dc7c46327e69 \
-                --placement AvailabilityZone="$AZ" \
-                --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":80,"VolumeType":"gp3"}}]' \
-                --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=github-runner-arm64}]' \
-                --query 'Instances[0].InstanceId' \
-                --output text 2>&1 || true)
-              if [[ "$OUTPUT" == i-* ]]; then
-                echo "Successfully launched instance in $AZ: $OUTPUT"
-                break
-              fi
-              echo "Failed in $AZ: $OUTPUT"
-            done
-          fi
-
-          if [[ "$OUTPUT" != i-* ]]; then
-            echo "Failed to launch EC2 instance: $OUTPUT" >&2
-            exit 1
-          fi
-
-          INSTANCE_ID="$OUTPUT"
-          echo "instance_id=$INSTANCE_ID" >> "$GITHUB_OUTPUT"
-          aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
-          PUBLIC_IP=$(aws ec2 describe-instances \
-            --instance-ids "$INSTANCE_ID" \
-            --query 'Reservations[0].Instances[0].PublicIpAddress' \
-            --output text)
-          echo "public_ip=$PUBLIC_IP" >> "$GITHUB_OUTPUT"
-          echo "Instance running at: $PUBLIC_IP"
-
-          echo "Waiting for SSH to be ready..."
-          for i in {1..30}; do
-            if ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 -i ~/.ssh/id_rsa "ubuntu@$PUBLIC_IP" echo "SSH Ready" 2>/dev/null; then
-              echo "SSH is ready!"
-              break
-            fi
-            echo "Waiting for SSH... attempt $i/30"
-            sleep 10
-          done
+          ssh-private-key: ${{ secrets.EC2_SSH_KEY }}
 
       - name: Setup repository on instance
         run: |
@@ -330,8 +263,9 @@ jobs:
 
       - name: Terminate EC2 instance
         if: always()
-        run: |
-          aws ec2 terminate-instances --instance-ids "${{ steps.launch-instance.outputs.instance_id }}"
+        uses: ./.github/actions/ec2-terminate
+        with:
+          instance-id: ${{ steps.launch-instance.outputs.instance_id }}
 
       - name: Upload build logs
         if: always()

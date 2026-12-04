@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+name: Launch EC2 build instance
+description: >-
+  Start an EC2 instance and wait until it accepts SSH as the ubuntu user.
+  Leaves the AWS credentials configured and the key in ~/.ssh/id_rsa for later
+  steps. Pair it with the ec2-terminate action.
+
+inputs:
+  instance-arch:
+    description: >-
+      Architecture of the EC2 machine, x86_64 or aarch64. This is not the target
+      of the build: riscv64 kernels are cross-compiled on an x86_64 instance.
+    required: true
+  volume-size:
+    description: Root volume size in GiB
+    required: true
+  aws-access-key-id:
+    description: AWS access key ID
+    required: true
+  aws-secret-access-key:
+    description: AWS secret access key
+    required: true
+  ssh-private-key:
+    description: Private key of the github-actions-runner EC2 key pair
+    required: true
+
+outputs:
+  instance_id:
+    description: ID of the instance
+    value: ${{ steps.launch.outputs.instance_id }}
+  public_ip:
+    description: Public IP address of the instance
+    value: ${{ steps.launch.outputs.public_ip }}
+
+runs:
+  using: composite
+  steps:
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v6
+      with:
+        aws-access-key-id: ${{ inputs.aws-access-key-id }}
+        aws-secret-access-key: ${{ inputs.aws-secret-access-key }}
+        aws-region: us-west-2
+
+    - name: Setup SSH key
+      shell: bash
+      env:
+        SSH_PRIVATE_KEY: ${{ inputs.ssh-private-key }}
+      run: |
+        mkdir -p ~/.ssh
+        printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
+        chmod 600 ~/.ssh/id_rsa
+
+    - name: Launch instance
+      id: launch
+      shell: bash
+      env:
+        INSTANCE_ARCH: ${{ inputs.instance-arch }}
+        VOLUME_SIZE: ${{ inputs.volume-size }}
+      run: '"$GITHUB_ACTION_PATH/launch.sh"'
