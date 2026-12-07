@@ -413,6 +413,7 @@ mount_partitions() {
   log "Mounting partitions..."
   mount "$BOOT_PART" "$BOOT_MNT"
   mount "$ROOT_PART" "$ROOT_MNT"
+  mount --make-private "$ROOT_MNT"
 }
 
 # ============================================================================
