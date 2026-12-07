@@ -13,6 +13,18 @@ on:
           - pocket-reform-system-rk3588
           - pocket-reform-system-rk3588s
           - pocket-reform-system-imx8mp
+      os:
+        description: Root filesystem
+        required: true
+        default: arch
+        type: choice
+        options:
+          - arch
+          - alpine
+      kernel_release_tag:
+        description: Alpine only. Release to take the kernel from (default is the version in scripts/config.py)
+        required: false
+        type: string
       bootloader:
         description: Bootloader to build. barebox-source only works for RK3588/S sysimages.
         required: true
@@ -35,6 +47,14 @@ on:
     inputs:
       sysimage:
         required: true
+        type: string
+      os:
+        required: false
+        default: arch
+        type: string
+      kernel_release_tag:
+        required: false
+        default: ""
         type: string
       bootloader:
         required: false
@@ -171,7 +191,25 @@ jobs:
             echo "- zero_fill_max_mb: \`$ZERO_FILL_MAX_MB\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Download kernel tarballs
+        if: ${{ inputs.os == 'alpine' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.kernel_release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$RELEASE_TAG" ]]; then
+            RELEASE_TAG="$(PYTHONPATH=scripts python3 -c 'from config import DEFAULT_KERNEL_VERSION as v, DEFAULT_LOCALVERSION_REV as r; print(f"{v}.reform{r}-aarch64")')"
+          fi
+          echo "Taking the kernel from release $RELEASE_TAG"
+          echo "- kernel release: \`$RELEASE_TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir kernel-release \
+            --pattern 'kernel-*-aarch64.tar.gz' --pattern 'reform2_lpc-*-aarch64.tar.gz'
+          ls -lh kernel-release
+
       - name: Run image-gen.sh on runner (as root)
+        env:
+          IMAGE_OS: ${{ inputs.os }}
         run: |
           set -euo pipefail
           chmod +x ./scripts/image-gen.sh
@@ -184,17 +222,24 @@ jobs:
           fi
           echo "Using ZERO_FILL_MAX_MB=${ZERO_FILL_MAX_MB}"
           export UBOOT_SHA ZERO_FILL_MAX_MB
+          DISTRO_ARGS=(--distro "$IMAGE_OS")
+          if [[ "$IMAGE_OS" == alpine ]]; then
+            DISTRO_ARGS+=(--kernel-tarball "$(echo kernel-release/kernel-*.tar.gz)")
+          fi
           sudo --preserve-env=UBOOT_SHA,ZERO_FILL_MAX_MB \
-            ./scripts/image-gen.sh --sysimage "${{ inputs.sysimage }}" --bootloader "${BOOTLOADER}"
+            ./scripts/image-gen.sh --sysimage "${{ inputs.sysimage }}" --bootloader "${BOOTLOADER}" \
+            "${DISTRO_ARGS[@]}"
 
       - name: Package outputs (zstd, bmap, logs, sha256)
+        env:
+          IMAGE_OS: ${{ inputs.os }}
         run: |
           set -euo pipefail
 
           mkdir -p dist
           OUTPUT_DIR="image-gen/downloads"
 
-          IMG="$(find "${OUTPUT_DIR}" -maxdepth 1 -type f -name 'arch-sys-mnt-*.img' | sort | head -n 1)"
+          IMG="$(find "${OUTPUT_DIR}" -maxdepth 1 -type f -name "${IMAGE_OS}-sys-mnt-*.img" | sort | head -n 1)"
           BMAP="${IMG}.bmap"
 
           zstd -T0 -19 --rm "$IMG"
@@ -218,6 +263,7 @@ jobs:
           {
             echo "Build date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "Sysimage: ${{ inputs.sysimage }}"
+            echo "OS: ${IMAGE_OS}"
             echo "Bootloader: ${{ inputs.bootloader }}"
             if [[ -n "${{ inputs.uboot_sha }}" ]]; then
               echo "U-Boot SHA: ${{ inputs.uboot_sha }}"
@@ -236,6 +282,6 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: mnt-reform-image-${{ inputs.sysimage }}
+          name: mnt-reform-image-${{ inputs.os }}-${{ inputs.sysimage }}
           path: dist/*
           if-no-files-found: error
