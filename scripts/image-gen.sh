@@ -118,7 +118,7 @@ Options:
                             scripts/distros/ (default: arch, or archriscv for
                             riscv64 sysimages).
   --kernel-tarball <path>   Kernel tarball from "mnt-build build" to install,
-                            for distros without a kernel package (archriscv).
+                            for distros that need one (alpine, archriscv).
   --bootloader-artifact <path>
                             Use this bootloader file (e.g. from "mnt-build uboot"
                             in the build container) instead of building or
