@@ -1,11 +1,11 @@
 #!/bin/sh
-# Runs inside the Alpine rootfs (qemu-aarch64 chroot on non-arm hosts).
+# Runs inside the Alpine rootfs.
 set -eu
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 # shellcheck source=/dev/null
 . /tmp/mnt-kernel.env
-: "${KREL:?}"
+: "${KREL:?}" "${MNT_ARGS:?}"
 
 echo "Installing packages..."
 apk update
@@ -65,7 +65,7 @@ label mnt
   linux /Image
   initrd /initramfs
   fdt /mnt-reform.dtb
-  append ro root=LABEL=ROOT rootwait rootfstype=ext4 modules=ext4 no_console_suspend cryptomgr.notests \${bootargs} console=tty1
+  append root=LABEL=ROOT rootwait rootfstype=ext4 modules=ext4 $MNT_ARGS
 CONF
 
 echo "$KREL" > /tmp/linux-mnt-reform-bin.version

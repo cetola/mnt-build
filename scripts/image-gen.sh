@@ -118,7 +118,8 @@ Options:
                             scripts/distros/ (default: arch, or archriscv for
                             riscv64 sysimages).
   --kernel-tarball <path>   Kernel tarball from "mnt-build build" to install,
-                            for distros that need one (alpine, archriscv).
+                            for distros that need one (alpine, archriscv,
+                            tumbleweed, void).
   --bootloader-artifact <path>
                             Use this bootloader file (e.g. from "mnt-build uboot"
                             in the build container) instead of building or
@@ -435,11 +436,23 @@ download_if_missing() {
 download_dependencies() {
   log "Downloading dependencies..."
   cd "$DOWNLOADS_DIR"
+  local sha256="${DISTRO_ROOTFS_SHA256:-}"
+
+  if [[ -n "${DISTRO_ROOTFS_SHA256_URL:-}" ]]; then
+    sha256="$(curl -fsSL "$DISTRO_ROOTFS_SHA256_URL" | awk '{ print $1; exit }')" || sha256=""
+    [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || die "No SHA-256 at $DISTRO_ROOTFS_SHA256_URL"
+    # A rolling release replaces the file under the same name.
+    if [[ -f "$DISTRO_ROOTFS_FILE" ]] && ! echo "$sha256  $DISTRO_ROOTFS_FILE" | sha256sum --check --status -; then
+      log "Cached $DISTRO_ROOTFS_FILE is out of date."
+      rm -f "$DISTRO_ROOTFS_FILE"
+    fi
+  fi
+
   download_if_missing "$DISTRO_ROOTFS_URL" "$DISTRO_ROOTFS_FILE"
-  if [[ -n "${DISTRO_ROOTFS_SHA256:-}" ]]; then
+  if [[ -n "$sha256" ]]; then
     log "Verifying $DISTRO_ROOTFS_FILE..."
-    echo "$DISTRO_ROOTFS_SHA256  $DISTRO_ROOTFS_FILE" | sha256sum --check --quiet - \
-      || die "$DISTRO_ROOTFS_FILE does not match the pinned SHA-256. Delete it to download again."
+    echo "$sha256  $DISTRO_ROOTFS_FILE" | sha256sum --check --quiet - \
+      || die "$DISTRO_ROOTFS_FILE does not match the expected SHA-256. Delete it to download again."
   fi
 }
 
@@ -537,7 +550,8 @@ install_bootloader_to_boot_partition() {
 
 extract_rootfs() {
   log "Extracting $DISTRO_LABEL root filesystem..."
-  tar -xpf "$DOWNLOADS_DIR/$DISTRO_ROOTFS_FILE" -C "$ROOT_MNT"
+  tar -xpf "$DOWNLOADS_DIR/$DISTRO_ROOTFS_FILE" \
+    ${DISTRO_TAR_ARGS[@]+"${DISTRO_TAR_ARGS[@]}"} -C "$ROOT_MNT"
 }
 
 create_fstab() {

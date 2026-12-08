@@ -21,8 +21,10 @@ on:
         options:
           - arch
           - alpine
+          - tumbleweed
+          - void
       kernel_release_tag:
-        description: Alpine only. Release to take the kernel from (default is the version in scripts/config.py)
+        description: Not used for arch. Release to take the kernel from (default is the version in scripts/config.py)
         required: false
         type: string
       bootloader:
@@ -192,7 +194,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Download kernel tarballs
-        if: ${{ inputs.os == 'alpine' }}
+        if: ${{ inputs.os != 'arch' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.kernel_release_tag }}
@@ -223,7 +225,7 @@ jobs:
           echo "Using ZERO_FILL_MAX_MB=${ZERO_FILL_MAX_MB}"
           export UBOOT_SHA ZERO_FILL_MAX_MB
           DISTRO_ARGS=(--distro "$IMAGE_OS")
-          if [[ "$IMAGE_OS" == alpine ]]; then
+          if [[ "$IMAGE_OS" != arch ]]; then
             DISTRO_ARGS+=(--kernel-tarball "$(echo kernel-release/kernel-*.tar.gz)")
           fi
           sudo --preserve-env=UBOOT_SHA,ZERO_FILL_MAX_MB \
