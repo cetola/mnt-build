@@ -230,12 +230,27 @@ DTS_CONFIGS = [
         "config": "CONFIG_ARCH_MXC"
     },
     {
+        "name": "imx8mp-mnt-reform2.dts",
+        "vendor": "freescale",
+        "config": "CONFIG_ARCH_MXC"
+    },
+    {
         "name": "meson-g12b-bananapi-cm4-mnt-pocket-reform.dts",
         "vendor": "amlogic",
         "config": "CONFIG_ARCH_MESON"
     },
     {
+        "name": "meson-g12b-bananapi-cm4-mnt-reform2.dts",
+        "vendor": "amlogic",
+        "config": "CONFIG_ARCH_MESON"
+    },
+    {
         "name": "rk3588-mnt-pocket-reform.dts",
+        "vendor": "rockchip",
+        "config": "CONFIG_ARCH_ROCKCHIP"
+    },
+    {
+        "name": "rk3588-mnt-reform2.dts",
         "vendor": "rockchip",
         "config": "CONFIG_ARCH_ROCKCHIP"
     },

@@ -99,9 +99,12 @@ Usage:
 Options:
   --sysimage <name>         Target platform sysimage. Supported values:
                             - pocket-reform-system-a311d
+                            - reform-system-a311d
                             - reform-next-system-rk3588
                             - pocket-reform-system-rk3588
+                            - reform-system-rk3588
                             - pocket-reform-system-imx8mp
+                            - reform-system-imx8mp
                             - pocket-reform-system-rk3588s
                             - pocket-reform-system-k1jin
   --bootloader <choice>     Bootloader to use. One of:

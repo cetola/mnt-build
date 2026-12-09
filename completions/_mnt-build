@@ -13,9 +13,12 @@ _mnt_build() {
   local -a sysimages
   sysimages=(
     pocket-reform-system-a311d
+    reform-system-a311d
     reform-next-system-rk3588
     pocket-reform-system-rk3588
+    reform-system-rk3588
     pocket-reform-system-imx8mp
+    reform-system-imx8mp
     pocket-reform-system-rk3588s
     pocket-reform-system-k1jin
   )

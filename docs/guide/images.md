@@ -12,9 +12,9 @@ The results land in `image-gen/downloads/`. See `--help` for all options.
 
 | SoM | `--sysimage` |
 | --- | --- |
-| BPI-CM4 (A311D) | `pocket-reform-system-a311d` |
-| i.MX8M Plus | `pocket-reform-system-imx8mp` |
-| RCORE (RK3588) | `pocket-reform-system-rk3588`, `reform-next-system-rk3588` |
+| BPI-CM4 (A311D) | `pocket-reform-system-a311d`, `reform-system-a311d` |
+| i.MX8M Plus | `pocket-reform-system-imx8mp`, `reform-system-imx8mp` |
+| RCORE (RK3588) | `pocket-reform-system-rk3588`, `reform-system-rk3588`, `reform-next-system-rk3588` |
 | Radxa CM5 (RK3588S) | `pocket-reform-system-rk3588s` |
 | BPI-CM6 (K1) | `pocket-reform-system-k1jin` |
 

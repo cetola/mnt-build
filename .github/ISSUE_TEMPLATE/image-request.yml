@@ -17,6 +17,17 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: laptop
+    attributes:
+      label: Laptop
+      options:
+        - MNT Pocket Reform
+        - MNT Reform 2 (classic)
+        - MNT Reform Next
+        - Other (describe it in the notes)
+    validations:
+      required: true
+  - type: dropdown
     id: distro
     attributes:
       label: Distro
@@ -37,4 +48,4 @@ body:
     id: notes
     attributes:
       label: Notes
-      description: Say which MNT laptop the SoM is in.
+      description: Anything else we should know.

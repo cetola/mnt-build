@@ -2,9 +2,12 @@
 
 readonly SUPPORTED_SYSIMAGES=(
   pocket-reform-system-a311d
+  reform-system-a311d
   reform-next-system-rk3588
   pocket-reform-system-rk3588
+  reform-system-rk3588
   pocket-reform-system-imx8mp
+  reform-system-imx8mp
   pocket-reform-system-rk3588s
   pocket-reform-system-k1jin
 )
@@ -195,6 +198,10 @@ set_image_identity_for_sysimage() {
       IMAGE_PLATFORM="pocket"
       IMAGE_SOM="a311d"
       ;;
+    reform-system-a311d)
+      IMAGE_PLATFORM="reform2"
+      IMAGE_SOM="a311d"
+      ;;
     reform-next-system-rk3588)
       IMAGE_PLATFORM="reform-next"
       IMAGE_SOM="rk3588"
@@ -207,8 +214,16 @@ set_image_identity_for_sysimage() {
       IMAGE_PLATFORM="pocket"
       IMAGE_SOM="rk3588"
       ;;
+    reform-system-rk3588)
+      IMAGE_PLATFORM="reform2"
+      IMAGE_SOM="rk3588"
+      ;;
     pocket-reform-system-imx8mp)
       IMAGE_PLATFORM="pocket"
+      IMAGE_SOM="imx8mp"
+      ;;
+    reform-system-imx8mp)
+      IMAGE_PLATFORM="reform2"
       IMAGE_SOM="imx8mp"
       ;;
     pocket-reform-system-k1jin)
@@ -227,6 +242,9 @@ set_kernel_dtb_stem_for_sysimage() {
     pocket-reform-system-a311d)
       KERNEL_DTB_STEM="meson-g12b-bananapi-cm4-mnt-pocket-reform"
       ;;
+    reform-system-a311d)
+      KERNEL_DTB_STEM="meson-g12b-bananapi-cm4-mnt-reform2"
+      ;;
     reform-next-system-rk3588)
       KERNEL_DTB_STEM="rk3588-mnt-reform-next"
       ;;
@@ -236,8 +254,14 @@ set_kernel_dtb_stem_for_sysimage() {
     pocket-reform-system-rk3588)
       KERNEL_DTB_STEM="rk3588-mnt-pocket-reform"
       ;;
+    reform-system-rk3588)
+      KERNEL_DTB_STEM="rk3588-mnt-reform2"
+      ;;
     pocket-reform-system-imx8mp)
       KERNEL_DTB_STEM="imx8mp-mnt-pocket-reform"
+      ;;
+    reform-system-imx8mp)
+      KERNEL_DTB_STEM="imx8mp-mnt-reform2"
       ;;
     pocket-reform-system-k1jin)
       KERNEL_DTB_STEM="k1-bananapi-cm6-mnt-pocket-reform"
@@ -253,9 +277,19 @@ configure_sysimage_fallback() {
     pocket-reform-system-a311d)
       set_sysimage_config \
         "amlogic/meson-g12b-bananapi-cm4-mnt-pocket-reform.dtb" \
-        "c96ea54a1947ce59cc48b1cc2d7d1dce494d8ff9" \
+        "ca0b1a51cfc0463cdabd8a53bf6223e354588c15" \
         "reform-a311d-uboot" \
-        "2026-01-28" \
+        "2026-04-09" \
+        512 \
+        512 \
+        true
+      ;;
+    reform-system-a311d)
+      set_sysimage_config \
+        "amlogic/meson-g12b-bananapi-cm4-mnt-reform2.dtb" \
+        "c15073fbb9d768bedde9eb62ca90ef343a6bdf21" \
+        "reform-a311d-uboot" \
+        "2026-04-09" \
         512 \
         512 \
         true
@@ -286,6 +320,16 @@ configure_sysimage_fallback() {
       BAREBOX_TAG="$BAREBOX_DEFAULT_TAG"
       BAREBOX_ARTIFACT="barebox-mnt-pocket-reform-rk3588.img"
       ;;
+    reform-system-rk3588)
+      set_sysimage_config \
+        "rockchip/rk3588-mnt-reform2.dtb" \
+        "f6c8b7373b0bfbb8b800a8f2860c01583a883ab0" \
+        "reform-rk3588-uboot" \
+        "2026-01-28" \
+        32768 \
+        0 \
+        true
+      ;;
     pocket-reform-system-rk3588s)
       set_sysimage_config \
         "rockchip/rk3588s-mnt-pocket-reform.dtb" \
@@ -303,6 +347,16 @@ configure_sysimage_fallback() {
       set_sysimage_config \
         "freescale/imx8mp-mnt-pocket-reform.dtb" \
         "7c9b492961e71f2e46c41c9f0f8332c232b85763" \
+        "reform-imx8mp-uboot" \
+        "2026-01-28" \
+        0 \
+        0 \
+        false
+      ;;
+    reform-system-imx8mp)
+      set_sysimage_config \
+        "freescale/imx8mp-mnt-reform2.dtb" \
+        "50f918c3a921b37f89a535a7707f3478b7d4d4b6" \
         "reform-imx8mp-uboot" \
         "2026-01-28" \
         0 \
