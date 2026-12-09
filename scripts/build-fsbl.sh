@@ -50,7 +50,7 @@ fsbl_log_error() {
 
 fsbl_die() {
   fsbl_log_error "$*"
-  return 1
+  exit 1
 }
 
 fsbl_usage() {
@@ -267,10 +267,8 @@ fsbl_set_default_repo_url() {
   if [[ -n "$UBOOT_REPO_URL" ]]; then
     FSBL_REPO_URL="$UBOOT_REPO_URL"
   else
-    FSBL_REPO_URL="$(python3 "$FSBL_SCRIPT_DIR/bootloader-url.py" "$BOOTLOADER_PROJECT")" || {
+    FSBL_REPO_URL="$(python3 "$FSBL_SCRIPT_DIR/bootloader-url.py" "$BOOTLOADER_PROJECT")" ||
       fsbl_die "No clone URL for ${BOOTLOADER_PROJECT} in remotes.json"
-      return 1
-    }
   fi
 }
 
@@ -294,14 +292,10 @@ fsbl_download_prebuilt() {
   fi
 
   fsbl_log "Downloading prebuilt bootloader artifact..."
-  curl -fL --retry 3 --retry-delay 2 -o "$tmp_path" "$bootloader_url" || {
+  curl -fL --retry 3 --retry-delay 2 -o "$tmp_path" "$bootloader_url" ||
     fsbl_die "Failed to download bootloader artifact from $bootloader_url"
-    return 1
-  }
-  mv "$tmp_path" "$output_path" || {
+  mv "$tmp_path" "$output_path" ||
     fsbl_die "Failed to move downloaded artifact into place: $output_path"
-    return 1
-  }
   BOOTLOADER_ARTIFACT_PATH="$output_path"
 }
 
@@ -313,31 +307,21 @@ fsbl_checkout_source_repo() {
 
   if [[ -d "$FSBL_SOURCE_REPO_DIR/.git" ]]; then
     fsbl_log "Reusing source checkout: $FSBL_SOURCE_REPO_DIR"
-    git -C "$FSBL_SOURCE_REPO_DIR" remote set-url origin "$FSBL_REPO_URL" || {
+    git -C "$FSBL_SOURCE_REPO_DIR" remote set-url origin "$FSBL_REPO_URL" ||
       fsbl_die "Failed to set source repo origin URL"
-      return 1
-    }
-    git -C "$FSBL_SOURCE_REPO_DIR" fetch --tags origin || {
+    git -C "$FSBL_SOURCE_REPO_DIR" fetch --tags origin ||
       fsbl_die "Failed to fetch source repo tags from $FSBL_REPO_URL"
-      return 1
-    }
   else
     fsbl_log "Cloning source repo: $FSBL_REPO_URL"
-    git clone "$FSBL_REPO_URL" "$FSBL_SOURCE_REPO_DIR" || {
+    git clone "$FSBL_REPO_URL" "$FSBL_SOURCE_REPO_DIR" ||
       fsbl_die "Failed to clone source repo: $FSBL_REPO_URL"
-      return 1
-    }
-    git -C "$FSBL_SOURCE_REPO_DIR" fetch --tags origin || {
+    git -C "$FSBL_SOURCE_REPO_DIR" fetch --tags origin ||
       fsbl_die "Failed to fetch source repo tags from $FSBL_REPO_URL"
-      return 1
-    }
   fi
 
   fsbl_log "Checking out ref: $FSBL_RESOLVED_REF"
-  git -C "$FSBL_SOURCE_REPO_DIR" checkout --detach "$FSBL_RESOLVED_REF" || {
+  git -C "$FSBL_SOURCE_REPO_DIR" checkout --detach "$FSBL_RESOLVED_REF" ||
     fsbl_die "Failed to checkout source ref: $FSBL_RESOLVED_REF"
-    return 1
-  }
 }
 
 fsbl_apply_xtra_patches() {
@@ -384,16 +368,13 @@ fsbl_run_source_build() {
   if [[ -n "${BOOTLOADER_BUILD_SCRIPT:-}" ]]; then
     fsbl_log "Running mnt-build bootloader script: ${BOOTLOADER_BUILD_SCRIPT}"
     MAKEFLAGS="$makeflags_jobs" UBOOT_DEFCONFIG="$UBOOT_DEFCONFIG" CROSS_COMPILE="$UBOOT_CROSS_COMPILE" \
-      bash "$FSBL_SCRIPT_DIR/${BOOTLOADER_BUILD_SCRIPT}" "$FSBL_SOURCE_REPO_DIR" "$BOOTLOADER_FILENAME" || {
-      fsbl_die "${BOOTLOADER_BUILD_SCRIPT} failed"
-      return 1
-    }
+      bash "$FSBL_SCRIPT_DIR/${BOOTLOADER_BUILD_SCRIPT}" "$FSBL_SOURCE_REPO_DIR" "$BOOTLOADER_FILENAME" ||
+        fsbl_die "${BOOTLOADER_BUILD_SCRIPT} failed"
     return 0
   fi
 
   if ! command -v "${UBOOT_CROSS_COMPILE}gcc" >/dev/null 2>&1; then
     fsbl_die "Missing required cross compiler: ${UBOOT_CROSS_COMPILE}gcc"
-    return 1
   fi
 
   if [[ -x "$FSBL_SOURCE_REPO_DIR/build.sh" ]]; then
@@ -431,10 +412,7 @@ fsbl_resolve_source_artifact() {
     else
       candidate="$FSBL_SOURCE_REPO_DIR/$UBOOT_ARTIFACT_PATH"
     fi
-    [[ -f "$candidate" ]] || {
-      fsbl_die "Configured artifact path not found: $candidate"
-      return 1
-    }
+    [[ -f "$candidate" ]] || fsbl_die "Configured artifact path not found: $candidate"
     printf '%s\n' "$candidate"
     return 0
   fi
@@ -455,7 +433,6 @@ fsbl_resolve_source_artifact() {
 fsbl_handle_prebuilt() {
   if declare -F is_uboot_source_only_sysimage >/dev/null && is_uboot_source_only_sysimage "${SYSIMAGE:-}"; then
     fsbl_die "${SYSIMAGE} has no prebuilt bootloader. Use --mode source."
-    return 1
   fi
   local bootloader_url="https://source.mnt.re/reform/${BOOTLOADER_PROJECT}/-/jobs/artifacts/${BOOTLOADER_TAG}/raw/${BOOTLOADER_FILENAME}?job=build"
   local bootloader_path="$DOWNLOADS_DIR/$BOOTLOADER_FILENAME"
@@ -473,16 +450,12 @@ fsbl_handle_source_build() {
   fsbl_run_source_build || return 1
 
   source_artifact="$(fsbl_resolve_source_artifact)" || return 1
-  [[ -n "$source_artifact" && -f "$source_artifact" ]] || {
+  [[ -n "$source_artifact" && -f "$source_artifact" ]] ||
     fsbl_die "Resolved source artifact is missing: $source_artifact"
-    return 1
-  }
   fsbl_log "Resolved built artifact: $source_artifact"
 
-  install -D -m 0644 "$source_artifact" "$output_path" || {
+  install -D -m 0644 "$source_artifact" "$output_path" ||
     fsbl_die "Failed to install built artifact to $output_path"
-    return 1
-  }
   BOOTLOADER_ARTIFACT_PATH="$output_path"
 }
 
@@ -573,14 +546,10 @@ fsbl_get_artifact_steps() {
       ;;
   esac
 
-  [[ -n "${BOOTLOADER_ARTIFACT_PATH:-}" ]] || {
+  [[ -n "${BOOTLOADER_ARTIFACT_PATH:-}" ]] ||
     fsbl_die "BOOTLOADER_ARTIFACT_PATH was not set by handler."
-    return 1
-  }
-  [[ -f "${BOOTLOADER_ARTIFACT_PATH}" ]] || {
+  [[ -f "${BOOTLOADER_ARTIFACT_PATH}" ]] ||
     fsbl_die "Bootloader artifact does not exist: ${BOOTLOADER_ARTIFACT_PATH}"
-    return 1
-  }
   fsbl_emit_artifact_metadata "$BOOTLOADER_ARTIFACT_PATH" || return
   fsbl_emit_next_step_commands "$BOOTLOADER_ARTIFACT_PATH" || return
   fsbl_log "Completed at: $(date)"

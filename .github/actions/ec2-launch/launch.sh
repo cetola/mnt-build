@@ -22,7 +22,7 @@ SSH_RETRY_DELAY=10
 
 case "$INSTANCE_ARCH" in
     x86_64)
-        ami=ami-00f46ccd1cbfb363e
+        ami="ami-00f46ccd1cbfb363e"
         instance_type=c6a.8xlarge
         name_tag=github-runner
         ;;

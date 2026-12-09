@@ -38,6 +38,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-26.04
+    env:
+      SSH_OPTS: "-T -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -o TCPKeepAlive=yes -o ConnectTimeout=15"
 
     steps:
       # The local actions below are read from the checkout.
@@ -61,7 +63,6 @@ jobs:
         run: |
           set -euo pipefail
           PUBLIC_IP="${{ steps.launch-instance.outputs.public_ip }}"
-          SSH_OPTS="-T -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -o TCPKeepAlive=yes -o ConnectTimeout=15"
           ssh-keyscan -H "$PUBLIC_IP" >> ~/.ssh/known_hosts
 
           ssh $SSH_OPTS "ubuntu@$PUBLIC_IP" << 'EOF'
@@ -81,91 +82,17 @@ jobs:
             python3 scripts/reform_tools.py ensure --build-dir .
           EOF
 
-      - name: Run image-gen.sh on instance
+      - name: Run image-gen on instance
         id: run_image_gen
         continue-on-error: true
-        run: |
-          set -euo pipefail
-          PUBLIC_IP="${{ steps.launch-instance.outputs.public_ip }}"
-          SSH_OPTS="-T -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -o TCPKeepAlive=yes -o ConnectTimeout=15"
-          SYSIMAGE="$(printf '%s' "${{ github.event.inputs.sysimage }}" | tr -d '\r\n')"
-          BOOTLOADER="$(printf '%s' "${{ github.event.inputs.bootloader }}" | tr -d '\r\n')"
-          UBOOT_SHA="$(printf '%s' "${{ github.event.inputs.uboot_sha }}" | tr -d '\r\n')"
-          ZERO_FILL_MAX_MB="$(printf '%s' "${{ github.event.inputs.zero_fill_max_mb }}" | tr -d '\r\n')"
-          REMOTE_STATE_DIR="~/mnt-build/.gha-image-gen"
-          REMOTE_EXIT_CODE="${REMOTE_STATE_DIR}/exit_code"
-          REMOTE_PID_FILE="${REMOTE_STATE_DIR}/pid"
-          REMOTE_LOG="~/mnt-build/image-gen-remote-run.log"
-
-          q_bootloader="$(printf '%q' "$BOOTLOADER")"
-          q_uboot_sha="$(printf '%q' "$UBOOT_SHA")"
-          q_zero_fill="$(printf '%q' "$ZERO_FILL_MAX_MB")"
-          q_sysimage="$(printf '%q' "$SYSIMAGE")"
-          remote_payload="cd ~/mnt-build || exit 97; chmod +x ./scripts/image-gen.sh; export UBOOT_SHA=${q_uboot_sha}; export ZERO_FILL_MAX_MB=${q_zero_fill}; sudo --preserve-env=UBOOT_SHA,ZERO_FILL_MAX_MB ./scripts/image-gen.sh --sysimage ${q_sysimage} --bootloader ${q_bootloader}; rc=\$?; echo \$rc > ${REMOTE_EXIT_CODE}; exit \$rc"
-          q_remote_payload="$(printf '%q' "$remote_payload")"
-
-          ssh $SSH_OPTS "ubuntu@$PUBLIC_IP" "set -euo pipefail; \
-            mkdir -p ${REMOTE_STATE_DIR}; \
-            rm -f ${REMOTE_EXIT_CODE}; \
-            rm -f ${REMOTE_PID_FILE}; \
-            nohup bash -lc ${q_remote_payload} > ${REMOTE_LOG} 2>&1 < /dev/null & \
-            echo \$! > ${REMOTE_PID_FILE}"
-
-          echo "Remote image-gen launched. Polling for completion..."
-          max_polls=120   # 1h at 30s intervals
-          poll_interval=30
-          final_rc=""
-          prev_tail=""
-          instance_id="${{ steps.launch-instance.outputs.instance_id }}"
-          for ((i=1; i<=max_polls; i++)); do
-            status="$(ssh $SSH_OPTS "ubuntu@$PUBLIC_IP" "if [[ -f ${REMOTE_EXIT_CODE} ]]; then cat ${REMOTE_EXIT_CODE}; else echo RUNNING; fi" 2>/dev/null || echo SSH_RETRY)"
-            status="$(printf '%s' "$status" | tr -d '\r\n')"
-            if [[ "$status" == "RUNNING" || "$status" == "SSH_RETRY" || -z "$status" ]]; then
-              if [[ "$status" == "SSH_RETRY" || -z "$status" ]]; then
-                ec2_state="$(aws ec2 describe-instances \
-                  --instance-ids "$instance_id" \
-                  --query 'Reservations[0].Instances[0].State.Name' \
-                  --output text 2>/dev/null || echo unknown)"
-                if [[ "$ec2_state" != "running" ]]; then
-                  echo "EC2 instance is no longer running (state=$ec2_state). Failing image-gen poll early." >&2
-                  aws ec2 describe-instances \
-                    --instance-ids "$instance_id" \
-                    --query 'Reservations[0].Instances[0].{State:State.Name,StateReason:StateReason,StateTransitionReason:StateTransitionReason,InstanceLifecycle:InstanceLifecycle,PublicIp:PublicIpAddress}' \
-                    --output json || true
-                  exit 143
-                fi
-                echo "SSH unreachable but EC2 state is still 'running'; will retry poll." >&2
-              fi
-              elapsed_min=$(( (i * poll_interval) / 60 ))
-              log_tail="$(ssh $SSH_OPTS "ubuntu@$PUBLIC_IP" "tail -n 5 ~/mnt-build/image-gen-remote-run.log 2>/dev/null" || true)"
-              if [[ -n "$log_tail" && "$log_tail" != "$prev_tail" ]]; then
-                echo "[poll ${i}/${max_polls} | ~${elapsed_min}m] image-gen progress:"
-                echo "$log_tail"
-                prev_tail="$log_tail"
-              else
-                echo "[poll ${i}/${max_polls} | ~${elapsed_min}m] image-gen still running..."
-              fi
-              sleep "$poll_interval"
-              continue
-            fi
-            final_rc="$status"
-            break
-          done
-
-          if [[ -z "$final_rc" ]]; then
-            echo "Timed out waiting for remote image-gen completion (1h cap)." >&2
-            echo "Attempting to collect logs before forced termination..."
-            mkdir -p build-logs || true
-            scp $SSH_OPTS "ubuntu@$PUBLIC_IP:~/mnt-build/image-gen-remote-run.log" build-logs/ 2>/dev/null || true
-            scp $SSH_OPTS "ubuntu@$PUBLIC_IP:~/mnt-build/image-gen-*.log" build-logs/ 2>/dev/null || true
-            aws ec2 terminate-instances --instance-ids "${{ steps.launch-instance.outputs.instance_id }}" || true
-            exit 124
-          fi
-
-          echo "Remote image-gen exit code: $final_rc"
-          if [[ "$final_rc" != "0" ]]; then
-            exit "$final_rc"
-          fi
+        uses: ./.github/actions/ec2-image-gen
+        with:
+          public-ip: ${{ steps.launch-instance.outputs.public_ip }}
+          instance-id: ${{ steps.launch-instance.outputs.instance_id }}
+          sysimage: ${{ github.event.inputs.sysimage }}
+          bootloader: ${{ github.event.inputs.bootloader }}
+          uboot-sha: ${{ github.event.inputs.uboot_sha }}
+          zero-fill-max-mb: ${{ github.event.inputs.zero_fill_max_mb }}
 
       - name: Diagnose EC2 state after image-gen failure
         if: ${{ steps.run_image_gen.outcome != 'success' }}
@@ -189,49 +116,16 @@ jobs:
         run: |
           set -euo pipefail
           PUBLIC_IP="${{ steps.launch-instance.outputs.public_ip }}"
-          SSH_OPTS="-T -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -o TCPKeepAlive=yes -o ConnectTimeout=15"
 
           ssh $SSH_OPTS "ubuntu@$PUBLIC_IP" << 'EOF'
             set -euo pipefail
             cd ~/mnt-build
-            mkdir -p dist
-            OUTPUT_DIR="image-gen/downloads"
-
-            IMG="$(find "${OUTPUT_DIR}" -maxdepth 1 -type f -name 'arch-sys-mnt-*.img' | sort | head -n 1)"
-            BMAP="${IMG}.bmap"
-
-            zstd -T0 -19 --rm "$IMG"
-            IMG_ZST="${IMG}.zst"
-
-            cp -v "$IMG_ZST" dist/
-            if [[ -f "$BMAP" ]]; then
-              cp -v "$BMAP" dist/
-            else
-              echo "WARNING: ${BMAP} not found." | tee dist/WARNING-no-bmap.txt
+            manifest=("Sysimage: ${{ github.event.inputs.sysimage }}" "Bootloader: ${{ github.event.inputs.bootloader }}")
+            if [[ -n "${{ github.event.inputs.uboot_sha }}" ]]; then
+              manifest+=("U-Boot SHA: ${{ github.event.inputs.uboot_sha }}")
             fi
-
-            if ls -1 "${OUTPUT_DIR}"/image-gen-*.log >/dev/null 2>&1; then
-              cp -v "${OUTPUT_DIR}"/image-gen-*.log dist/
-            fi
-
-            pushd dist >/dev/null
-            sha256sum "$(basename "$IMG_ZST")" > "$(basename "$IMG_ZST").sha256"
-            {
-              echo "Build date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-              echo "Sysimage: ${{ github.event.inputs.sysimage }}"
-              echo "Bootloader: ${{ github.event.inputs.bootloader }}"
-              if [[ -n "${{ github.event.inputs.uboot_sha }}" ]]; then
-                echo "U-Boot SHA: ${{ github.event.inputs.uboot_sha }}"
-              fi
-              echo "ZERO_FILL_MAX_MB: ${{ github.event.inputs.zero_fill_max_mb }}"
-              echo
-              echo "Files:"
-              ls -lh
-              echo
-              echo "SHA256:"
-              cat *.sha256
-            } > MANIFEST.txt
-            popd >/dev/null
+            manifest+=("ZERO_FILL_MAX_MB: ${{ github.event.inputs.zero_fill_max_mb }}")
+            bash scripts/package-image.sh arch "${manifest[@]}"
           EOF
 
       - name: Collect logs
@@ -239,7 +133,6 @@ jobs:
         run: |
           set -euo pipefail
           PUBLIC_IP="${{ steps.launch-instance.outputs.public_ip }}"
-          SSH_OPTS="-T -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -o TCPKeepAlive=yes -o ConnectTimeout=15"
           mkdir -p build-logs
 
           ssh $SSH_OPTS "ubuntu@$PUBLIC_IP" << 'EOF'
@@ -256,7 +149,6 @@ jobs:
         run: |
           set -euo pipefail
           PUBLIC_IP="${{ steps.launch-instance.outputs.public_ip }}"
-          SSH_OPTS="-T -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -o TCPKeepAlive=yes -o ConnectTimeout=15"
           mkdir -p dist
           scp $SSH_OPTS -r "ubuntu@$PUBLIC_IP:~/mnt-build/dist/*" dist/
           ls -lh dist/

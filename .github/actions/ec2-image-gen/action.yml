@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+name: Run image-gen on the EC2 instance
+description: >-
+  Start scripts/image-gen.sh in the background on an instance from the
+  ec2-launch action, then poll until it ends, printing the tail of its log.
+  Fails with image-gen's exit code, 143 if the instance stops, or 124 after
+  an hour. On timeout it saves the logs to build-logs/ and terminates the
+  instance.
+
+inputs:
+  public-ip:
+    description: Public IP address of the instance
+    required: true
+  instance-id:
+    description: ID of the instance
+    required: true
+  sysimage:
+    description: Target sysimage
+    required: true
+  bootloader:
+    description: Bootloader to build
+    required: true
+  uboot-sha:
+    description: Optional U-Boot commit SHA
+    required: false
+    default: ''
+  zero-fill-max-mb:
+    description: Max MiB for bounded zero-fill before final trim
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Run image-gen
+      shell: bash
+      env:
+        PUBLIC_IP: ${{ inputs.public-ip }}
+        INSTANCE_ID: ${{ inputs.instance-id }}
+        SYSIMAGE: ${{ inputs.sysimage }}
+        BOOTLOADER: ${{ inputs.bootloader }}
+        UBOOT_SHA: ${{ inputs.uboot-sha }}
+        ZERO_FILL_MAX_MB: ${{ inputs.zero-fill-max-mb }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

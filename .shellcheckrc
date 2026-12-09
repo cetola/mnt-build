@@ -1,0 +1,4 @@
+# Config and distro files set variables that the scripts sourcing them read.
+disable=SC2034
+external-sources=true
+source-path=SCRIPTDIR

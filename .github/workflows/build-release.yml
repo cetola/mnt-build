@@ -102,25 +102,13 @@ jobs:
           echo "Collected logs:"
           ls -lh build-logs/
 
-      - name: Copy kernel artifacts back
+      - name: Copy artifacts back
         if: ${{ steps.run_build.outcome == 'success' }}
         run: |
           mkdir -p release-artifacts
-          scp -i ~/.ssh/id_rsa ubuntu@${{ steps.launch-instance.outputs.public_ip }}:~/mnt-build/kernel-*.tar.gz release-artifacts/ || true
-          ls -lh release-artifacts/
-
-      - name: Copy headers artifacts back
-        if: ${{ steps.run_build.outcome == 'success' }}
-        run: |
-          mkdir -p release-artifacts
-          scp -i ~/.ssh/id_rsa ubuntu@${{ steps.launch-instance.outputs.public_ip }}:~/mnt-build/headers-*.tar.gz release-artifacts/ || true
-          ls -lh release-artifacts/
-
-      - name: Copy module artifacts back
-        if: ${{ steps.run_build.outcome == 'success' }}
-        run: |
-          mkdir -p release-artifacts
-          scp -i ~/.ssh/id_rsa ubuntu@${{ steps.launch-instance.outputs.public_ip }}:~/mnt-build/reform2_lpc-*.tar.gz release-artifacts/ || true
+          for kind in kernel headers reform2_lpc; do
+            scp -i ~/.ssh/id_rsa "ubuntu@${{ steps.launch-instance.outputs.public_ip }}:~/mnt-build/${kind}-*.tar.gz" release-artifacts/ || true
+          done
           ls -lh release-artifacts/
 
       - name: Terminate EC2 instance

@@ -8,7 +8,6 @@ import os
 import shlex
 import shutil
 import subprocess
-import sys
 import tempfile
 import traceback
 from pathlib import Path
@@ -774,7 +773,6 @@ def do_build(args: argparse.Namespace, base: Path) -> int:
 def do_run(args: argparse.Namespace, base: Path) -> int:
     verify_run_tools()
 
-    dirs = ensure_workdirs(base)
     log_path = open_log_file(base)
     log_line(f"Working directory: {base}")
     log_line(f"Log file: {log_path}")
