@@ -333,6 +333,8 @@ cleanup_mounts() {
   sleep 1
   if [[ -n "$LOOPDEV" ]]; then
     losetup -d "$LOOPDEV" 2>/dev/null || true
+    # The EXIT trap runs this again. By then another user may hold the device.
+    LOOPDEV=""
   fi
 }
 
@@ -366,15 +368,12 @@ partition_image() {
 setup_loop_device() {
   log "Setting up loop device..."
   
-  # Attach after partitioning. Ask kernel to scan partitions immediately.
   LOOPDEV="$(losetup --find --show --partscan "${IMAGE}")"
   log "Using loop device: ${LOOPDEV}"
 
-  # Let udev create /dev/loopXp1 nodes
   udevadm settle || true
   sleep 1
 
-  # Best-effort nudge for the kernel to re-read the partition table.
   partprobe "${LOOPDEV}" || true
   udevadm settle || true
   sleep 1
@@ -719,7 +718,6 @@ cleanup_chroot_environment() {
   fi
 }
 
-# Reclaim free-space compressibility before image compression.
 reclaim_filesystem_free_space() {
   log "Reclaiming free space for better image compression..."
   local zero_fill_max_mb="${ZERO_FILL_MAX_MB:-2048}"
@@ -729,7 +727,6 @@ reclaim_filesystem_free_space() {
     zero_fill_max_mb=2048
   fi
 
-  # Best-effort pre-trim of already-free extents.
   fstrim -v "$ROOT_MNT" || true
   fstrim -v "$BOOT_MNT" || true
 
@@ -748,7 +745,6 @@ reclaim_filesystem_free_space() {
   sync || true
   rm -f "$BOOT_MNT/.zero-fill" || true
 
-  # Final trim after zero-fill.
   fstrim -v "$ROOT_MNT" || true
   fstrim -v "$BOOT_MNT" || true
 }
@@ -872,7 +868,6 @@ main() {
   check_required_tools
   echo
   
-  # Fail early if bootloader source/build configuration is invalid
   preflight_bootloader_artifact
   
   create_disk_image

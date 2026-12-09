@@ -148,7 +148,6 @@ jobs:
             status="$(printf '%s' "$status" | tr -d '\r\n')"
             if [[ "$status" == "RUNNING" || "$status" == "SSH_RETRY" || -z "$status" ]]; then
               if [[ "$status" == "SSH_RETRY" || -z "$status" ]]; then
-                # SSH failed: ask EC2 directly whether the instance is still alive.
                 ec2_state="$(aws ec2 describe-instances \
                   --instance-ids "$instance_id" \
                   --query 'Reservations[0].Instances[0].State.Name' \

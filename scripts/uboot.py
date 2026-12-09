@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import importlib.util
 import os
 import re
 import shutil
@@ -14,6 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import bootloader_common as common
 from config import REMOTES_FILE, load_bootloader_url
 
 
@@ -42,24 +41,6 @@ class UBootManager:
         self._patches_root = mnt_build_root / "xtra-patches" / "u-boot"
         self._uboot_root = mnt_build_root / "uboot"
 
-    def _run_query(self, *args: str) -> str:
-        result = subprocess.run(
-            ["bash", str(self._query_script), *args],
-            capture_output=True, text=True, check=True,
-        )
-        return result.stdout
-
-    def _supported_sysimages(self) -> list[str]:
-        return [s for s in self._run_query().splitlines() if s.strip()]
-
-    def _query_sysimage(self, sysimage: str) -> dict[str, str]:
-        data: dict[str, str] = {}
-        for line in self._run_query(sysimage).splitlines():
-            key, _, val = line.partition("=")
-            if key:
-                data[key] = val
-        return data
-
     def _patch_count(self, project: str) -> int:
         d = self._patches_root / project
         return len(list(d.glob("*.patch"))) if d.is_dir() else 0
@@ -67,24 +48,8 @@ class UBootManager:
     def _has_checkout(self, project: str) -> bool:
         return (self._uboot_root / project).is_dir()
 
-    def _format_config_source(self, data: dict[str, str]) -> str:
-        path_str = data.get("CONFIG_SOURCE_PATH", "")
-        is_fallback = data.get("CONFIG_SOURCE_IS_FALLBACK", "0") == "1"
-        if not path_str:
-            return ""
-        try:
-            rel = str(Path(path_str).resolve().relative_to(self.root.resolve()))
-        except ValueError:
-            rel = path_str
-        folder = str(Path(rel).parent)
-        return folder + (" (fallback)" if is_fallback else "")
-
     def get_info(self, sysimage: str) -> SysimageUBootInfo:
-        try:
-            data = self._query_sysimage(sysimage)
-        except subprocess.CalledProcessError as e:
-            detail = e.stderr.strip() if e.stderr else str(e)
-            raise ValueError(f"Failed to query config for '{sysimage}': {detail}") from e
+        data = common.query_sysimage(self._query_script, sysimage)
         project = data.get("BOOTLOADER_PROJECT", "")
         if not project:
             raise ValueError(f"No BOOTLOADER_PROJECT found for sysimage '{sysimage}'")
@@ -97,7 +62,7 @@ class UBootManager:
             bootloader_offset=int(data.get("BOOTLOADER_OFFSET", "0") or "0"),
             patch_count=self._patch_count(project),
             has_checkout=self._has_checkout(project),
-            config_source=self._format_config_source(data),
+            config_source=common.format_config_source(self.root, data),
             build_script=data.get("BOOTLOADER_BUILD_SCRIPT", ""),
             defconfig=data.get("UBOOT_DEFCONFIG", ""),
             cross_compile=data.get("UBOOT_CROSS_COMPILE", ""),
@@ -163,11 +128,6 @@ class UBootManager:
             "Use a custom build command if the output path differs."
         )
 
-    # Build prerequisites: (kind, check_name, apt_package, description)
-    # kind is one of:
-    #   tool    -> shutil.which
-    #   python  -> importlib
-    #   library -> pkg-config
     _BUILD_PREREQS = [
         ("tool",    "make",                    "build-essential",    "build system"),
         ("tool",    "git",                     "git",                "version control"),
@@ -179,62 +139,13 @@ class UBootManager:
         ("library", "openssl",                 "libssl-dev",         "SSL library headers"),
     ]
 
-    def _check_build_prerequisites(self, cross_compile: str) -> list[tuple[str, str]]:
-        """Return list of (apt_package, description) for missing prerequisites."""
-        missing = []
-
-        for kind, name, pkg, desc in self._BUILD_PREREQS:
-            if kind == "tool":
-                if not shutil.which(name):
-                    missing.append((pkg, desc))
-            elif kind == "python":
-                if importlib.util.find_spec(name) is None:
-                    missing.append((pkg, desc))
-            elif kind == "library":
-                try:
-                    result = subprocess.run(
-                        ["pkg-config", "--exists", name],
-                        capture_output=True,
-                    )
-                    if result.returncode != 0:
-                        missing.append((pkg, desc))
-                except FileNotFoundError:
-                    pass
-
-        # Not in _BUILD_PREREQS: derived from cross_compile at runtime, not fixed.
-        compiler = f"{cross_compile}gcc"
-        if not shutil.which(compiler):
-            missing.append((f"gcc-{cross_compile.rstrip('-')}", f"cross-compiler ({compiler})"))
-
-        return missing
-
-    @staticmethod
-    def _run_logged(cmd: list[str], cwd: str, env: dict, log_fh) -> int:
-        """Run a command, teeing stdout+stderr to the terminal and log_fh."""
-        proc = subprocess.Popen(
-            cmd, cwd=cwd, env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, bufsize=1,
-        )
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            sys.stdout.write(line)
-            sys.stdout.flush()
-            log_fh.write(line)
-        proc.wait()
-        return proc.returncode
-
     def build(self, sysimage: str, cross_compile: str = "aarch64-linux-gnu-") -> int:
         info = self.get_info(sysimage)
         cross_compile = info.cross_compile or cross_compile
         print("[uboot] Checking build prerequisites ...", flush=True)
-        missing = self._check_build_prerequisites(cross_compile)
+        missing = common.missing_prerequisites(self._BUILD_PREREQS, cross_compile)
         if missing:
-            print("[uboot] Missing required packages:", file=sys.stderr)
-            for pkg, desc in missing:
-                print(f"  {pkg:<30}  # {desc}", file=sys.stderr)
-            print("[uboot] Install with:", file=sys.stderr)
-            print(f"  sudo apt install {' '.join(pkg for pkg, _ in missing)}", file=sys.stderr)
+            common.print_missing_prerequisites("[uboot]", missing)
             return 1
 
         start_time = time.monotonic()
@@ -267,16 +178,16 @@ class UBootManager:
                 print(f"[uboot] Running {script.relative_to(self.root)} ...")
                 env = {**build_env, "UBOOT_DEFCONFIG": info.defconfig,
                        "CROSS_COMPILE": cross_compile}
-                rc = self._run_logged(
+                rc = common.run_logged(
                     ["bash", str(script), str(checkout_dir), info.filename],
                     str(checkout_dir), env, log_fh,
                 )
             elif build_script.is_file():
                 print("[uboot] Running build.sh ...")
-                rc = self._run_logged(["bash", "./build.sh"], str(checkout_dir), build_env, log_fh)
+                rc = common.run_logged(["bash", "./build.sh"], str(checkout_dir), build_env, log_fh)
             else:
                 print("[uboot] Running make ...")
-                rc = self._run_logged(
+                rc = common.run_logged(
                     ["make", f"-j{jobs}", f"CROSS_COMPILE={cross_compile}"],
                     str(checkout_dir), build_env, log_fh,
                 )
@@ -295,7 +206,7 @@ class UBootManager:
     def _print_build_summary(
         self, info: SysimageUBootInfo, artifact: Path, elapsed: float, log_path: Path
     ) -> None:
-        sha1 = self._file_sha1(artifact)
+        sha1 = common.file_digest(artifact, "sha1")
         size = artifact.stat().st_size
         elapsed_str = f"{int(elapsed // 60)}m {int(elapsed % 60)}s"
 
@@ -359,22 +270,6 @@ class UBootManager:
             for line in lines:
                 log_fh.write(line + "\n")
 
-    @staticmethod
-    def _file_sha1(path: Path) -> str:
-        h = hashlib.sha1()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                h.update(chunk)
-        return h.hexdigest()
-
-    @staticmethod
-    def _file_sha256(path: Path) -> str:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                h.update(chunk)
-        return h.hexdigest()
-
     def diff_vs_prebuilt(self, sysimage: str, cross_compile: str = "aarch64-linux-gnu-") -> int:
         """Build (if needed) then byte-level diff against the MNT prebuilt artifact.
 
@@ -392,81 +287,16 @@ class UBootManager:
             if rc != 0:
                 return rc
 
-        built_sha1   = self._file_sha1(built_artifact)
-        built_sha256 = self._file_sha256(built_artifact)
-        built_size   = built_artifact.stat().st_size
-
-        print()
-        print("=" * 50)
-        print("U-Boot Diff Report")
-        print("=" * 50)
-        print(f"Built artifact: {built_artifact}")
-        print(f"  size:   {built_size}")
-        print(f"  SHA1:   {built_sha1}")
-        print(f"  SHA256: {built_sha256}")
-        print()
-
-        # Custom sysimages (config from local-machines/) have no prebuilt CI artifact.
-        if info.config_source.startswith("local-machines"):
-            print(
-                "This is a custom sysimage (local-machines/) — no prebuilt artifact\n"
-                "exists on source.mnt.re. Nothing to compare against."
-            )
-            return 1
-
-        # curl directly, same URL pattern as build-fsbl.sh, to avoid its SHA1
-        # hard-fail, which would reject any source build not matching MNT's CI binary.
-        prebuilt_downloads = downloads_dir / "prebuilt-ref"
-        prebuilt_downloads.mkdir(parents=True, exist_ok=True)
-        prebuilt_artifact = prebuilt_downloads / info.filename
-
-        if prebuilt_artifact.is_file():
-            print(f"Using cached prebuilt artifact: {prebuilt_artifact}")
-        else:
-            url = (
-                f"https://source.mnt.re/reform/{info.project}"
-                f"/-/jobs/artifacts/{info.tag}/raw/{info.filename}?job=build"
-            )
-            print("Downloading prebuilt artifact ...")
-            print(f"  {url}")
-            result = subprocess.run(
-                ["curl", "-fL", "--retry", "3", "--retry-delay", "2",
-                 "-o", str(prebuilt_artifact), url],
-            )
-            if result.returncode != 0:
-                print("Prebuilt artifact not available — CI artifacts may have expired.")
-                return 1
-
-        prebuilt_sha1   = self._file_sha1(prebuilt_artifact)
-        prebuilt_sha256 = self._file_sha256(prebuilt_artifact)
-        prebuilt_size   = prebuilt_artifact.stat().st_size
-
-        print(f"Prebuilt artifact: {prebuilt_artifact}")
-        print(f"  size:   {prebuilt_size}")
-        print(f"  SHA1:   {prebuilt_sha1}")
-        print(f"  SHA256: {prebuilt_sha256}")
-        print()
-
-        if built_sha1 == prebuilt_sha1:
-            print("Binary compare: exact match")
-            return 0
-
-        print("Binary compare: differ")
-        cmp_bin = shutil.which("cmp")
-        if cmp_bin:
-            cmp_result = subprocess.run(
-                [cmp_bin, "-l", str(built_artifact), str(prebuilt_artifact)],
-                capture_output=True, text=True,
-            )
-            lines = cmp_result.stdout.splitlines()
-            if lines:
-                first_byte = int(lines[0].split()[0])
-                print(f"First differing byte (1-based): {first_byte}")
-                print()
-                print("First 20 differing bytes (byte  built-octal  prebuilt-octal):")
-                for line in lines[:20]:
-                    print(f"  {line}")
-        return 1
+        # Not build-fsbl.sh: its SHA1 check would reject any source build that
+        # does not match MNT's CI binary.
+        url = (
+            f"https://source.mnt.re/reform/{info.project}"
+            f"/-/jobs/artifacts/{info.tag}/raw/{info.filename}?job=build"
+        )
+        return common.diff_against_prebuilt(
+            "U-Boot Diff Report", built_artifact, info.config_source,
+            downloads_dir / "prebuilt-ref" / info.filename, url, with_sha256=True,
+        )
 
     def _find_defconfig(self, checkout_dir: Path, filename: str) -> Path | None:
         """Find the best matching defconfig for a BOOTLOADER_FILENAME.
@@ -481,7 +311,6 @@ class UBootManager:
         if exact.is_file():
             return exact
 
-        # e.g. "rk3588s-mnt-pocket-reform" -> look for "*mnt-pocket-reform_defconfig"
         parts = base.split("-", 1)
         if len(parts) == 2:
             soc_prefix, machine_part = parts
@@ -569,11 +398,14 @@ class UBootManager:
     def menuconfig(self, sysimage: str, cross_compile: str = "aarch64-linux-gnu-") -> int:
         """Run make menuconfig in the U-Boot source tree.
 
-        The actual U-Boot source lives in uboot/<project>/u-boot/ (a sub-repo
-        managed by build.sh). If no .config exists there, the matching defconfig
-        is loaded automatically. No prior build required.
+        For MNT's projects the U-Boot source lives in uboot/<project>/u-boot/
+        (a sub-repo managed by build.sh). If no .config exists there, the
+        matching defconfig is loaded automatically. A sysimage with a
+        BOOTLOADER_BUILD_SCRIPT runs that script with --menuconfig instead.
+        No prior build required.
         """
         info = self.get_info(sysimage)
+        cross_compile = info.cross_compile or cross_compile
         checkout_dir = self._uboot_root / info.project
         uboot_dir = checkout_dir / "u-boot"
 
@@ -582,6 +414,14 @@ class UBootManager:
             rc = self.prepare(sysimage)
             if rc != 0:
                 return rc
+
+        if info.build_script:
+            script = self.root / "scripts" / info.build_script
+            print(f"[uboot] Running {script.relative_to(self.root)} --menuconfig ...")
+            env = {**os.environ, "UBOOT_DEFCONFIG": info.defconfig, "CROSS_COMPILE": cross_compile}
+            return subprocess.run(
+                ["bash", str(script), "--menuconfig", str(checkout_dir)], env=env,
+            ).returncode
 
         if not uboot_dir.is_dir():
             rc = self._init_uboot_subdir(checkout_dir, uboot_dir)
@@ -630,7 +470,7 @@ class UBootManager:
 
     def list_sysimages(self) -> list[SysimageUBootInfo]:
         results = []
-        for sysimage in self._supported_sysimages():
+        for sysimage in common.query_sysimages(self._query_script):
             try:
                 results.append(self.get_info(sysimage))
             except (ValueError, subprocess.CalledProcessError) as e:

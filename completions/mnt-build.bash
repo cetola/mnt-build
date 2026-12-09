@@ -10,14 +10,13 @@ _mnt_build_complete() {
 
   local global_opts="--help --version"
   local subcommands="build module setup clean dev-kernel uboot barebox"
-  local sysimages="pocket-reform-system-a311d reform-next-system-rk3588 pocket-reform-system-rk3588 pocket-reform-system-imx8mp pocket-reform-system-rk3588s"
+  local sysimages="pocket-reform-system-a311d reform-next-system-rk3588 pocket-reform-system-rk3588 pocket-reform-system-imx8mp pocket-reform-system-rk3588s pocket-reform-system-k1jin"
 
-  # Resolve subcommand, if any.
   local subcmd=""
   local i
   for ((i=1; i<${#words[@]}; i++)); do
     case "${words[i]}" in
-      build|module|clean|dev-kernel|uboot|barebox)
+      build|module|setup|clean|dev-kernel|uboot|barebox)
         subcmd="${words[i]}"
         break
         ;;

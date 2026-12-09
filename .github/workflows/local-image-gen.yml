@@ -103,7 +103,6 @@ jobs:
             gcc-aarch64-linux-gnu \
             python3-pyelftools
 
-          # Useful for debugging if anything still fails
           echo "== Versions =="
           parted --version || true
           losetup --version || true
@@ -190,7 +189,6 @@ jobs:
           IMG="$(find "${OUTPUT_DIR}" -maxdepth 1 -type f -name 'arch-sys-mnt-*.img' | sort | head -n 1)"
           BMAP="${IMG}.bmap"
 
-          # Compress in place and remove raw .img
           zstd -T0 -19 --rm "$IMG"
           IMG_ZST="${IMG}.zst"
 

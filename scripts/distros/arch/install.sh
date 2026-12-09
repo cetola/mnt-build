@@ -40,7 +40,6 @@ export MAKEFLAGS="-j${JOBS}"
 export CMAKE_BUILD_PARALLEL_LEVEL="${JOBS}"
 export NINJAFLAGS="-j${JOBS}"
 
-# Prefer parallel DKMS builds for long-running module compiles.
 mkdir -p /etc/dkms
 cat > /etc/dkms/framework.conf <<EOF
 parallel_jobs=${JOBS}

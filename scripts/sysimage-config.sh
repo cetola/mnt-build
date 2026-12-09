@@ -84,6 +84,7 @@ reset_sysimage_config() {
   BAREBOX_ARTIFACT=""
   # Script under scripts/ that builds the bootloader in its checkout, instead
   # of the project's build.sh or make. Called as: <script> <checkout> <artifact name>
+  # "mnt-build uboot --menuconfig" calls it as: <script> --menuconfig <checkout>
   BOOTLOADER_BUILD_SCRIPT=""
   # Leading bytes of the artifact that also go into sector 0 (boot code area,
   # before the partition table at byte 440).

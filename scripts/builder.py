@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 import logging
 import os
-import re
 import shutil
 import subprocess
 import tarfile
@@ -201,30 +200,23 @@ class KernelBuilder:
         label: str,
         on_success,
         on_failure,
-        patch_files: Optional[List[Path]] = None,
+        patch_files: List[Path],
     ) -> int:
-        """Apply all *.patch files from patches_dir, recording results via callbacks.
+        """Apply patch_files, recording results via callbacks.
 
         Args:
-            patches_dir:      Directory to search recursively for .patch files.
+            patches_dir:      Directory the patches come from, for log messages.
             target_dir:       Repository root to apply patches against.
             failed_log_path:  File to write failure details to (cleared before use).
-            label:            Human-readable qualifier for log messages (e.g. "extra").
-                              Pass an empty string for the primary patch set.
+            label:            Qualifier for log messages (e.g. "extra").
             on_success:       Callable invoked (no args) for each successful patch.
             on_failure:       Callable invoked (patch_name) for each failed patch.
+            patch_files:      The .patch files to apply, in order.
         """
-        qualifier = f" ({label})" if label else ""
-        if patch_files is None and not patches_dir.exists():
-            self.logger.warning(f"No patches found in {patches_dir} (directory does not exist)")
-            return 0
-
+        qualifier = f" ({label})"
         if not target_dir.exists():
             self.logger.warning(f"Skipping{qualifier} patches from {patches_dir}; target does not exist: {target_dir}")
             return 0
-
-        if patch_files is None:
-            patch_files = sorted(patches_dir.rglob("*.patch"))
 
         if not patch_files:
             self.logger.warning(f"No patches found in {patches_dir}")
@@ -290,12 +282,6 @@ class KernelBuilder:
             f"{result.stdout}\n"
             f"{result.stderr}\n"
         )
-
-    _PATCH_SUBJECT_PREFIX_RE = re.compile(r'^\[PATCH[^\]]*\]\s*')
-
-    # ------------------------------------------------------------------
-    # Kernel checkout
-    # ------------------------------------------------------------------
 
     # ------------------------------------------------------------------
     # Kernel source
@@ -526,7 +512,6 @@ class KernelBuilder:
             stream_output=True
         )
 
-        # Install modules when we built them (all modes except kernel-only and dtbs-only)
         if not self.kernel_only and not self.dtbs_only:
             modules_dir = self.config.linux_dir / "modules"
             self.logger.info(f"Installing modules to {modules_dir}...")

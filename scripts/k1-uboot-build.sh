@@ -6,11 +6,15 @@
 #   -> signed FSBL -> one raw SD blob (bootinfo, FSBL x2, u-boot.itb).
 #
 # usage: k1-uboot-build.sh <u-boot checkout> <artifact file name>
+#        k1-uboot-build.sh --menuconfig <u-boot checkout>
 #
 # The artifact lands in the checkout as <artifact file name>. It maps disk
 # bytes from offset 0; write it from sector 1 and copy its first 80 bytes
 # into sector 0 (machine conf: BOOTLOADER_OFFSET/FLASHBIN_OFFSET=512,
 # BOOTLOADER_HEAD_BYTES=80).
+#
+# --menuconfig runs menuconfig on the build's .config. The next build starts
+# again from the defconfig, so a change that should stay goes in the defconfig.
 #
 # Env: UBOOT_DEFCONFIG (required), CROSS_COMPILE (default riscv64-linux-gnu-),
 #      K1_FSBL_KEY (RSA-2048 private key). Without it the key is
@@ -31,9 +35,16 @@ MAX_END=$((16 * 1024 * 1024))
 die() { echo "k1-uboot-build: ERROR: $*" >&2; exit 1; }
 log() { echo "k1-uboot-build: $*"; }
 
-[[ $# -eq 2 ]] || die "usage: $0 <u-boot checkout> <artifact file name>"
+MENUCONFIG=0
+if [[ "${1:-}" == "--menuconfig" ]]; then
+  MENUCONFIG=1
+  shift
+  [[ $# -eq 1 ]] || die "usage: $0 --menuconfig <u-boot checkout>"
+else
+  [[ $# -eq 2 ]] || die "usage: $0 <u-boot checkout> <artifact file name>"
+fi
 SRC="$(cd "$1" && pwd)"
-ARTIFACT="$SRC/$2"
+ARTIFACT="$SRC/${2:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 DEPS="$(dirname "$SRC")"
@@ -43,6 +54,20 @@ JOBS="$(nproc)"
 
 [[ -n "${UBOOT_DEFCONFIG:-}" ]] || die "UBOOT_DEFCONFIG is not set (machine conf)"
 [[ -f "$SRC/configs/$UBOOT_DEFCONFIG" ]] || die "$SRC/configs/$UBOOT_DEFCONFIG not found (xtra-patches not applied?)"
+
+UB_OUT="$SRC/build-mnt"
+UB_MAKE=(make -s -C "$SRC" O="$UB_OUT" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE")
+
+if [[ "$MENUCONFIG" -eq 1 ]]; then
+  if [[ ! -f "$UB_OUT/.config" ]]; then
+    log "loading $UBOOT_DEFCONFIG"
+    "${UB_MAKE[@]}" "$UBOOT_DEFCONFIG"
+  fi
+  "${UB_MAKE[@]}" menuconfig
+  log "config saved to $UB_OUT/.config"
+  exit 0
+fi
+
 for tool in git make openssl python3 sha256sum "${CROSS_COMPILE}gcc"; do
   command -v "$tool" >/dev/null || die "missing tool: $tool"
 done
@@ -84,11 +109,9 @@ OPENSBI="$SBI_OUT/platform/generic/firmware/fw_dynamic.bin"
 [[ -f "$OPENSBI" ]] || die "OpenSBI did not produce $OPENSBI"
 
 log "building U-Boot ($UBOOT_DEFCONFIG)"
-UB_OUT="$SRC/build-mnt"
 rm -rf "$UB_OUT"
-make -s -C "$SRC" O="$UB_OUT" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" "$UBOOT_DEFCONFIG"
-make -s -C "$SRC" O="$UB_OUT" ARCH=riscv CROSS_COMPILE="$CROSS_COMPILE" \
-  DDR_FW_FILE="$DDR_FW" OPENSBI="$OPENSBI" -j"$JOBS"
+"${UB_MAKE[@]}" "$UBOOT_DEFCONFIG"
+"${UB_MAKE[@]}" DDR_FW_FILE="$DDR_FW" OPENSBI="$OPENSBI" -j"$JOBS"
 for f in u-boot-spl-ddr.bin u-boot.itb; do
   [[ -f "$UB_OUT/$f" ]] || die "U-Boot did not produce $f"
 done

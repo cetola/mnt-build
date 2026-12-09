@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -129,7 +130,7 @@ def create_test_user(root_tree: Path) -> None:
             "tester",
         ]
     )
-    run_root(["bash", "-lc", f"printf 'tester:tester\\n' | chpasswd -R {root_tree}"])
+    run_root(["bash", "-lc", f"printf 'tester:tester\\n' | chpasswd -R {shlex.quote(str(root_tree))}"])
     run_root(["install", "-o", "0", "-g", "0", "-m", "0440", str(temp_sudoers), str(sudoers_file)])
     temp_sudoers.unlink()
 

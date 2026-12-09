@@ -9,7 +9,7 @@ import argparse
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from builder import KernelBuilder
 from kernel_repo import KernelRepo
@@ -397,91 +397,6 @@ def run_uboot_list() -> int:
     return 0
 
 
-def run_uboot_build(sysimage: str) -> int:
-    """Prepares the checkout if needed, then builds."""
-    mnt_build_root = Path(__file__).parent.parent
-    manager = UBootManager(mnt_build_root)
-    try:
-        return manager.build(sysimage)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except FileNotFoundError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-
-def run_uboot_diff(sysimage: str) -> int:
-    """Builds if needed, then compares against the MNT prebuilt artifact."""
-    mnt_build_root = Path(__file__).parent.parent
-    manager = UBootManager(mnt_build_root)
-    try:
-        return manager.diff_vs_prebuilt(sysimage)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-
-def run_uboot_reset(sysimage: str) -> int:
-    """Reset the inner u-boot/ sub-repo to the SHA expected by build.sh."""
-    mnt_build_root = Path(__file__).parent.parent
-    manager = UBootManager(mnt_build_root)
-    try:
-        return manager.reset(sysimage)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-
-def run_uboot_clean(sysimage: str) -> int:
-    mnt_build_root = Path(__file__).parent.parent
-    manager = UBootManager(mnt_build_root)
-    try:
-        return manager.clean(sysimage)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-
-def run_uboot_menuconfig(sysimage: str) -> int:
-    mnt_build_root = Path(__file__).parent.parent
-    manager = UBootManager(mnt_build_root)
-    try:
-        return manager.menuconfig(sysimage)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-
-def run_uboot_dry_run(sysimage: str) -> int:
-    """Clone/fetch U-Boot for a sysimage, checkout tag, apply patches. No build."""
-    mnt_build_root = Path(__file__).parent.parent
-    manager = UBootManager(mnt_build_root)
-    try:
-        return manager.prepare(sysimage)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-
 def run_barebox_list() -> int:
     mnt_build_root = Path(__file__).parent.parent
     manager = BareboxManager(mnt_build_root)
@@ -497,79 +412,29 @@ def run_barebox_list() -> int:
     return 0
 
 
-def run_barebox_remotes(action: str, sysimage: str | None = None, verbose: bool = False) -> int:
-    manager = BareboxManager(Path(__file__).parent.parent)
-    if action == 'status':
-        return manager.status(sysimage, verbose)
-    return manager.add_remotes() if action == 'add-remotes' else manager.fetch()
-
-
-def run_barebox_build(sysimage: str) -> int:
-    """Prepares the checkout if needed, then builds."""
-    mnt_build_root = Path(__file__).parent.parent
-    manager = BareboxManager(mnt_build_root)
+def report_errors(action: Callable[..., int], *args) -> int:
+    """Call a UBootManager or BareboxManager method. Report an exception as exit 1."""
     try:
-        return manager.build(sysimage)
-    except (ValueError, FileNotFoundError) as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
+        return action(*args)
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
 
-def run_barebox_diff(sysimage: str) -> int:
-    """Builds if needed, then compares against the MNT CI artifact."""
-    mnt_build_root = Path(__file__).parent.parent
-    manager = BareboxManager(mnt_build_root)
-    try:
-        return manager.diff_vs_prebuilt(sysimage)
-    except (ValueError, FileNotFoundError) as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-
-def run_barebox_menuconfig(sysimage: str) -> int:
-    mnt_build_root = Path(__file__).parent.parent
-    manager = BareboxManager(mnt_build_root)
-    try:
-        return manager.menuconfig(sysimage)
-    except (ValueError, FileNotFoundError) as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-
-def run_barebox_dry_run(sysimage: str) -> int:
-    """Clone barebox repo, checkout tag, apply patches. No build."""
-    mnt_build_root = Path(__file__).parent.parent
-    manager = BareboxManager(mnt_build_root)
-    try:
-        return manager.prepare(sysimage)
-    except (ValueError, FileNotFoundError) as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-
-
-def run_barebox_clean(sysimage: str) -> int:
-    mnt_build_root = Path(__file__).parent.parent
-    manager = BareboxManager(mnt_build_root)
-    try:
-        return manager.clean(sysimage)
-    except (ValueError, FileNotFoundError) as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
+def run_bootloader_action(parser: argparse.ArgumentParser, args: argparse.Namespace,
+                          actions: list[tuple[str, Callable[[str], int]]],
+                          build: Callable[[str], int], usage: str) -> int:
+    """Run the method for the one action flag set in args, else build."""
+    for dest, method in actions:
+        if getattr(args, dest):
+            if not args.sysimage:
+                flag = "--" + dest.replace("_", "-")
+                parser.error(f"mnt-build {args.command} {flag} requires --sysimage <name>")
+            return report_errors(method, args.sysimage)
+    if args.sysimage:
+        return report_errors(build, args.sysimage)
+    parser.error(f"mnt-build {args.command} requires an action ({usage})")
+    return 2
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -984,55 +849,29 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.command == 'uboot':
         if args.list == 'sysimage':
             return run_uboot_list()
-        if args.dry_run:
-            if not args.sysimage:
-                parser.error("mnt-build uboot --dry-run requires --sysimage <name>")
-            return run_uboot_dry_run(args.sysimage)
-        if args.diff:
-            if not args.sysimage:
-                parser.error("mnt-build uboot --diff requires --sysimage <name>")
-            return run_uboot_diff(args.sysimage)
-        if args.menuconfig:
-            if not args.sysimage:
-                parser.error("mnt-build uboot --menuconfig requires --sysimage <name>")
-            return run_uboot_menuconfig(args.sysimage)
-        if args.clean:
-            if not args.sysimage:
-                parser.error("mnt-build uboot --clean requires --sysimage <name>")
-            return run_uboot_clean(args.sysimage)
-        if args.reset:
-            if not args.sysimage:
-                parser.error("mnt-build uboot --reset requires --sysimage <name>")
-            return run_uboot_reset(args.sysimage)
-        if args.sysimage:
-            return run_uboot_build(args.sysimage)
-        parser.error("mnt-build uboot requires an action (e.g. --list sysimage or --sysimage <name> --dry-run)")
+        uboot = UBootManager(Path(__file__).parent.parent)
+        return run_bootloader_action(parser, args, [
+            ('dry_run', uboot.prepare),
+            ('diff', uboot.diff_vs_prebuilt),
+            ('menuconfig', uboot.menuconfig),
+            ('clean', uboot.clean),
+            ('reset', uboot.reset),
+        ], uboot.build, "e.g. --list sysimage or --sysimage <name> --dry-run")
 
     if args.command == 'barebox':
+        barebox = BareboxManager(Path(__file__).parent.parent)
+        if args.action == 'status':
+            return report_errors(barebox.status, args.sysimage, args.verbose)
         if args.action:
-            return run_barebox_remotes(args.action, args.sysimage, args.verbose)
+            return report_errors(barebox.add_remotes if args.action == 'add-remotes' else barebox.fetch)
         if args.list == 'sysimage':
             return run_barebox_list()
-        if args.dry_run:
-            if not args.sysimage:
-                parser.error("mnt-build barebox --dry-run requires --sysimage <name>")
-            return run_barebox_dry_run(args.sysimage)
-        if args.diff:
-            if not args.sysimage:
-                parser.error("mnt-build barebox --diff requires --sysimage <name>")
-            return run_barebox_diff(args.sysimage)
-        if args.menuconfig:
-            if not args.sysimage:
-                parser.error("mnt-build barebox --menuconfig requires --sysimage <name>")
-            return run_barebox_menuconfig(args.sysimage)
-        if args.clean:
-            if not args.sysimage:
-                parser.error("mnt-build barebox --clean requires --sysimage <name>")
-            return run_barebox_clean(args.sysimage)
-        if args.sysimage:
-            return run_barebox_build(args.sysimage)
-        parser.error("mnt-build barebox requires an action "
-                     "(e.g. add-remotes, fetch, --list sysimage or --sysimage <name> --dry-run)")
+        return run_bootloader_action(parser, args, [
+            ('dry_run', barebox.prepare),
+            ('diff', barebox.diff_vs_prebuilt),
+            ('menuconfig', barebox.menuconfig),
+            ('clean', barebox.clean),
+        ], barebox.build, "e.g. add-remotes, fetch, --list sysimage or --sysimage <name> --dry-run")
 
     parser.error(f"Unknown command: {args.command}")
     return 2

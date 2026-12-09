@@ -86,7 +86,6 @@ prepare_cross_libs() {
     rm -rf "${staging}"
     mkdir -p "${staging}/lib" "${staging}/include"
 
-    # All four packages are independent. Fetch them in parallel.
     local pids=()
 
     {

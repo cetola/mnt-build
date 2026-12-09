@@ -13,7 +13,6 @@ import sys
 from mnt_build import (
     run_build,
     DEFAULT_KERNEL_VERSION,
-    DEFAULT_CROSS_COMPILE,
     DEFAULT_LOCALVERSION_REV,
 )
 
@@ -33,8 +32,8 @@ def main():
             )
     parser.add_argument(
             '--cross-compile',
-            default=os.environ.get('CROSS_COMPILE', DEFAULT_CROSS_COMPILE),
-            help=f'CROSS_COMPILE prefix (default: env CROSS_COMPILE or {DEFAULT_CROSS_COMPILE}). '
+            default=os.environ.get('CROSS_COMPILE'),
+            help='CROSS_COMPILE prefix (default: env CROSS_COMPILE, else the usual prefix for --arch). '
                  'Use "" or "none" for native build with no prefix. '
                  'This does not change ARCH; use --arch to override that.'
             )

@@ -161,10 +161,10 @@ echo
 load_ignores "$IGNORE_FILE"
 require_clean_source_tree
 
-echo "Running mnt-build --olddefconfig --dry-run to apply patches and prepare kernel tree..."
+echo "Running mnt-build build --dry-run to apply patches and prepare kernel tree..."
 if ! "$ROOT_DIR/mnt-build" build --dry-run; then
-      echo "Error: mnt-build --olddefconfig --dry-run failed. Cannot continue." >&2
-        exit 1
+  echo "Error: mnt-build build --dry-run failed. Cannot continue." >&2
+  exit 1
 fi
 echo
 
@@ -346,7 +346,6 @@ run_health_check() {
   normalize_config "$defconfig" "$defconfig_norm"
   normalize_config "$resolved_config" "$resolved_norm"
 
-  # Join on symbol name. Flag anything that differs or is absent in the resolved config.
   awk -F'\t' '
     NR==FNR {
       intended[substr($1,8)] = $2
@@ -490,41 +489,21 @@ done < "$report"
 mv "$resolved_report" "$report"
 
 total="$(wc -l < "$report")"
-updates="$(awk -F '\t' '$5=="update-applies" || $5=="update-constrained"{c++} END{print c+0}' "$report")"
-applies="$(awk -F '\t' '$5=="update-applies"{c++} END{print c+0}' "$report")"
-constrained="$(awk -F '\t' '$5=="update-constrained"{c++} END{print c+0}' "$report")"
-missing="$(awk -F '\t' '$5=="missing-symbol"{c++} END{print c+0}' "$report")"
-unchanged="$(awk -F '\t' '$5=="unchanged"{c++} END{print c+0}' "$report")"
-ignored_updates="$(awk -F '\t' -v file="$IGNORE_FILE" '
-  BEGIN {
-    while ((getline line < file) > 0) {
-      if (line ~ /^[[:space:]]*$/ || line ~ /^[[:space:]]*#/) continue
-      split(line, a, /[[:space:]]+/)
-      status=a[1]; sym=a[2]
-      gsub(/^CONFIG_/, "", sym)
-      ig[status "|" sym]=1
-      ig["*" "|" sym]=1
-    }
-    close(file)
-  }
-  ($5=="update-applies" || $5=="update-constrained") && ((($5 "|" $1) in ig) || (("*" "|" $1) in ig)) { c++ }
-  END { print c+0 }
-' "$report")"
-ignored_missing="$(awk -F '\t' -v file="$IGNORE_FILE" '
-  BEGIN {
-    while ((getline line < file) > 0) {
-      if (line ~ /^[[:space:]]*$/ || line ~ /^[[:space:]]*#/) continue
-      split(line, a, /[[:space:]]+/)
-      status=a[1]; sym=a[2]
-      gsub(/^CONFIG_/, "", sym)
-      ig[status "|" sym]=1
-      ig["*" "|" sym]=1
-    }
-    close(file)
-  }
-  $5=="missing-symbol" && ((($5 "|" $1) in ig) || (("*" "|" $1) in ig)) { c++ }
-  END { print c+0 }
-' "$report")"
+applies=0 constrained=0 missing=0 unchanged=0 ignored_updates=0 ignored_missing=0
+while IFS=$'\t' read -r sym _ _ _ status; do
+  case "$status" in
+    update-applies) applies=$((applies + 1)) ;;
+    update-constrained) constrained=$((constrained + 1)) ;;
+    missing-symbol) missing=$((missing + 1)) ;;
+    unchanged) unchanged=$((unchanged + 1)) ;;
+  esac
+  is_ignored "$status" "$sym" || continue
+  case "$status" in
+    update-applies|update-constrained) ignored_updates=$((ignored_updates + 1)) ;;
+    missing-symbol) ignored_missing=$((ignored_missing + 1)) ;;
+  esac
+done < "$report"
+updates=$((applies + constrained))
 eff_updates=$((updates - ignored_updates))
 eff_missing=$((missing - ignored_missing))
 
@@ -578,8 +557,6 @@ if [[ "$eff_missing" -gt 0 ]]; then
   done < "$report"
 fi
 
-# Collect ignored symbols that are still differing from upstream, so the user
-# can review them before deciding whether to update.
 ignored_differing=()
 while IFS=$'\t' read -r sym up cur res status; do
   [[ "$status" == "update-applies" || "$status" == "update-constrained" ]] || continue

@@ -17,12 +17,13 @@ _mnt_build() {
     pocket-reform-system-rk3588
     pocket-reform-system-imx8mp
     pocket-reform-system-rk3588s
+    pocket-reform-system-k1jin
   )
 
   if (( CURRENT == 2 )); then
     _arguments -s \
       $global_opts \
-      '1:subcommand:(build module setup clean dev-kernel uboot)'
+      '1:subcommand:(build module setup clean dev-kernel uboot barebox)'
     return
   fi
 
@@ -100,8 +101,20 @@ _mnt_build() {
         '--clean[remove the U-Boot checkout entirely]' \
         '--reset[reset inner u-boot/ sub-repo to the SHA expected by build.sh]'
       ;;
+    barebox)
+      _arguments -s \
+        '--help[show barebox help]' \
+        '--list[list configuration]:object:(sysimage)' \
+        '--sysimage[target sysimage]:sysimage:('"${sysimages[*]}"')' \
+        '--verbose[with status, list every commit and patch]' \
+        '--dry-run[clone repo, checkout tag, apply patches]' \
+        '--diff[build if needed, then compare against the MNT CI artifact]' \
+        '--menuconfig[run make menuconfig in the barebox checkout]' \
+        '--clean[remove the barebox checkout entirely]' \
+        '2::action:(add-remotes fetch status)'
+      ;;
     *)
-      _message 'subcommand' 'build setup clean dev-kernel uboot'
+      _message 'subcommand' 'build module setup clean dev-kernel uboot barebox'
       ;;
   esac
 }

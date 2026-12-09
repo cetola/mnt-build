@@ -82,7 +82,6 @@ fsbl_init_defaults() {
   : "${DOWNLOADS_DIR:=${WORK_DIR}/downloads}"
   : "${BOOTLOADER_SOURCE_MODE:=prebuilt}"
 
-  # Optional caller-provided overrides.
   : "${UBOOT_REF:=}"
   : "${UBOOT_SHA:=}"
   : "${UBOOT_REPO_URL:=}"
@@ -119,7 +118,6 @@ fsbl_init_logging() {
 
   exec > >(tee -a "$FSBL_LOGFILE") 2>&1
 
-  # Prefix xtrace with file:line for reproducibility.
   export PS4='+ [${BASH_SOURCE##*/}:${LINENO}] '
 
   FSBL_LOG_REDIRECTED=1
@@ -345,7 +343,6 @@ fsbl_checkout_source_repo() {
 fsbl_apply_xtra_patches() {
   local subdir="${FSBL_PATCHES_SUBDIR:-u-boot}"
   local patches_dir="${FSBL_SCRIPT_DIR}/../xtra-patches/${subdir}/${BOOTLOADER_PROJECT}"
-  # Fall back to flat layout (no per-project subdir) if the project subdir doesn't exist.
   if [[ ! -d "$patches_dir" ]]; then
     patches_dir="${FSBL_SCRIPT_DIR}/../xtra-patches/${subdir}"
   fi
@@ -371,7 +368,6 @@ fsbl_run_default_build() {
 fsbl_run_source_build() {
   local makeflags_jobs=""
 
-  # Force parallel make unless caller already supplied MAKEFLAGS.
   if [[ -n "${MAKEFLAGS:-}" ]]; then
     makeflags_jobs="$MAKEFLAGS"
   else
@@ -435,36 +431,23 @@ fsbl_resolve_source_artifact() {
     else
       candidate="$FSBL_SOURCE_REPO_DIR/$UBOOT_ARTIFACT_PATH"
     fi
-    [[ -f "$candidate" ]] || fsbl_die "Configured artifact path not found: $candidate"
+    [[ -f "$candidate" ]] || {
+      fsbl_die "Configured artifact path not found: $candidate"
+      return 1
+    }
     printf '%s\n' "$candidate"
     return 0
   fi
 
-  if [[ -n "$UBOOT_ARTIFACT_GLOB" ]]; then
-    candidate="$(fsbl_find_candidate_artifact "$FSBL_SOURCE_REPO_DIR" "$UBOOT_ARTIFACT_GLOB")"
+  local pattern
+  for pattern in "$UBOOT_ARTIFACT_GLOB" "$BOOTLOADER_FILENAME" "flash.bin" "*-flash.bin"; do
+    [[ -n "$pattern" ]] || continue
+    candidate="$(fsbl_find_candidate_artifact "$FSBL_SOURCE_REPO_DIR" "$pattern")"
     if [[ -n "$candidate" ]]; then
       printf '%s\n' "$candidate"
       return 0
     fi
-  fi
-
-  candidate="$(fsbl_find_candidate_artifact "$FSBL_SOURCE_REPO_DIR" "$BOOTLOADER_FILENAME")"
-  if [[ -n "$candidate" ]]; then
-    printf '%s\n' "$candidate"
-    return 0
-  fi
-
-  candidate="$(fsbl_find_candidate_artifact "$FSBL_SOURCE_REPO_DIR" "flash.bin")"
-  if [[ -n "$candidate" ]]; then
-    printf '%s\n' "$candidate"
-    return 0
-  fi
-
-  candidate="$(fsbl_find_candidate_artifact "$FSBL_SOURCE_REPO_DIR" "*-flash.bin")"
-  if [[ -n "$candidate" ]]; then
-    printf '%s\n' "$candidate"
-    return 0
-  fi
+  done
 
   fsbl_die "Failed to locate built artifact. Use --artifact-path or --artifact-glob to specify it."
 }
@@ -575,7 +558,34 @@ fsbl_compare_source_vs_prebuilt() {
   cmp -l "$built_artifact" "$prebuilt_artifact" 2>/dev/null | head -n 20 || true
 }
 
-# Public function for source-from-image-gen usage.
+fsbl_get_artifact_steps() {
+  fsbl_validate_mode || return
+  fsbl_validate_required_context || return
+  fsbl_resolve_ref || return
+  fsbl_log "Resolved bootloader reference (${FSBL_REF_KIND}): ${FSBL_RESOLVED_REF}"
+
+  case "${BOOTLOADER_SOURCE_MODE}" in
+    prebuilt)
+      fsbl_handle_prebuilt || return
+      ;;
+    source)
+      fsbl_handle_source_build || return
+      ;;
+  esac
+
+  [[ -n "${BOOTLOADER_ARTIFACT_PATH:-}" ]] || {
+    fsbl_die "BOOTLOADER_ARTIFACT_PATH was not set by handler."
+    return 1
+  }
+  [[ -f "${BOOTLOADER_ARTIFACT_PATH}" ]] || {
+    fsbl_die "Bootloader artifact does not exist: ${BOOTLOADER_ARTIFACT_PATH}"
+    return 1
+  }
+  fsbl_emit_artifact_metadata "$BOOTLOADER_ARTIFACT_PATH" || return
+  fsbl_emit_next_step_commands "$BOOTLOADER_ARTIFACT_PATH" || return
+  fsbl_log "Completed at: $(date)"
+}
+
 get_fsbl_artifact() {
   local rc=0
 
@@ -583,52 +593,13 @@ get_fsbl_artifact() {
   fsbl_init_logging
   fsbl_enable_command_trace
 
-  fsbl_validate_mode || rc=$?
-  if [[ "$rc" -eq 0 ]]; then
-    fsbl_validate_required_context || rc=$?
-  fi
-  if [[ "$rc" -eq 0 ]]; then
-    fsbl_resolve_ref || rc=$?
-  fi
-
-  if [[ "$rc" -eq 0 ]]; then
-    fsbl_log "Resolved bootloader reference (${FSBL_REF_KIND}): ${FSBL_RESOLVED_REF}"
-  fi
-
-  if [[ "$rc" -eq 0 ]]; then
-    case "${BOOTLOADER_SOURCE_MODE}" in
-      prebuilt)
-        fsbl_handle_prebuilt || rc=$?
-        ;;
-      source)
-        fsbl_handle_source_build || rc=$?
-        ;;
-    esac
-  fi
-
-  if [[ "$rc" -eq 0 ]]; then
-    [[ -n "${BOOTLOADER_ARTIFACT_PATH:-}" ]] || fsbl_die "BOOTLOADER_ARTIFACT_PATH was not set by handler." || rc=$?
-  fi
-  if [[ "$rc" -eq 0 ]]; then
-    [[ -f "${BOOTLOADER_ARTIFACT_PATH}" ]] || fsbl_die "Bootloader artifact does not exist: ${BOOTLOADER_ARTIFACT_PATH}" || rc=$?
-  fi
-  if [[ "$rc" -eq 0 ]]; then
-    fsbl_emit_artifact_metadata "$BOOTLOADER_ARTIFACT_PATH" || rc=$?
-  fi
-  if [[ "$rc" -eq 0 ]]; then
-    fsbl_emit_next_step_commands "$BOOTLOADER_ARTIFACT_PATH" || rc=$?
-  fi
-
-  if [[ "$rc" -eq 0 ]]; then
-    fsbl_log "Completed at: $(date)"
-  fi
+  fsbl_get_artifact_steps || rc=$?
 
   fsbl_disable_command_trace || true
   fsbl_restore_logging || true
   return "$rc"
 }
 
-# Maps each value-taking flag to the variable it sets.
 declare -A FSBL_ARG_VARS=(
   [--sysimage]=SYSIMAGE
   [--mode]=BOOTLOADER_SOURCE_MODE
@@ -678,7 +649,6 @@ fsbl_parse_args() {
 }
 
 fsbl_load_sysimage_config_if_needed() {
-  # If caller already provided machine-specific values, no need to resolve again.
   if [[ -n "${BOOTLOADER_PROJECT:-}" && -n "${BOOTLOADER_TAG:-}" && -n "${DTBPATH:-}" ]]; then
     return 0
   fi
