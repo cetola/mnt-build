@@ -1,0 +1,40 @@
+name: Request an image
+description: Ask for a disk image for your SoM and distro
+title: "Image request: "
+labels: ["image-request"]
+body:
+  - type: dropdown
+    id: som
+    attributes:
+      label: SoM
+      options:
+        - BPI-CM4 (A311D)
+        - i.MX8M Plus
+        - RCORE (RK3588)
+        - Radxa CM5 (RK3588S)
+        - BPI-CM6 (K1)
+        - Other (describe it in the notes)
+    validations:
+      required: true
+  - type: dropdown
+    id: distro
+    attributes:
+      label: Distro
+      options:
+        - Arch Linux
+        - Alpine
+        - openSUSE Tumbleweed
+        - Void
+    validations:
+      required: true
+  - type: checkboxes
+    id: testing
+    attributes:
+      label: Testing
+      options:
+        - label: I can test this on real hardware
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Say which MNT laptop the SoM is in.

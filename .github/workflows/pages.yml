@@ -6,6 +6,7 @@ on:
       - wupdate
     paths:
       - 'docs/**'
+      - '!docs/guide/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -37,6 +38,9 @@ jobs:
 
       - name: Configure Pages
         uses: actions/configure-pages@v6
+
+      - name: Leave the guide out of the site
+        run: rm -rf docs/guide
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
