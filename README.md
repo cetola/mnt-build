@@ -23,6 +23,7 @@ Arch Linux is the only tested distro today. Other distros will run, but will req
 ### Distros
 
 - Alpine
+- Arch
 - openSUSE Tumbleweed
 - Void
 
