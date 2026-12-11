@@ -16,7 +16,7 @@ The results land in `image-gen/downloads/`. See `--help` for all options.
 | i.MX8M Plus | `pocket-reform-system-imx8mp`, `reform-system-imx8mp` |
 | RCORE (RK3588) | `pocket-reform-system-rk3588`, `reform-system-rk3588`, `reform-next-system-rk3588` |
 | Radxa CM5 (RK3588S) | `pocket-reform-system-rk3588s` |
-| BPI-CM6 (K1) | `pocket-reform-system-k1jin` |
+| BPI-CM6 (K1) | `pocket-reform-system-spacemitk1` |
 
 The SoMs can go in other MNT laptops too. The build needs a sysimage for each pairing. [Request](https://github.com/cetola/mnt-build/issues/new?template=image-request.yml) the one you need.
 

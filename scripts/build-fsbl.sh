@@ -56,11 +56,11 @@ fsbl_die() {
 fsbl_usage() {
   cat <<'USAGE'
 Usage:
-  build-fsbl.sh --sysimage <name> [--mode prebuilt|source] [--ref <ref>] [--sha <sha>] [--repo <url>] [--downloads-dir <path>] [--work-dir <path>] [--build-cmd <cmd>] [--artifact-path <path>] [--artifact-glob <glob>] [--cross-compile <prefix>] [--defconfig <name>] [--diff] [--trace]
+  build-fsbl.sh --sysimage <name> [--mode prebuilt|source|mainline] [--ref <ref>] [--sha <sha>] [--repo <url>] [--downloads-dir <path>] [--work-dir <path>] [--build-cmd <cmd>] [--artifact-path <path>] [--artifact-glob <glob>] [--cross-compile <prefix>] [--defconfig <name>] [--diff] [--trace]
 
 Options:
   --sysimage <name>        Target sysimage (required for standalone mode)
-  --mode <mode>            Bootloader source mode: prebuilt (default) or source
+  --mode <mode>            Bootloader source mode: prebuilt (default), source or mainline (upstream U-Boot, K1 only)
   --ref <ref>              Git ref (tag/branch/SHA) override
   --sha <sha>              Exact git commit SHA override (takes priority over --ref)
   --repo <url>             bootloader repository URL override (default: remotes.json)
@@ -231,6 +231,19 @@ fsbl_emit_artifact_metadata() {
   fi
 }
 
+fsbl_echo_dd_commands() {
+  local artifact="$1"
+  local device="$2"
+
+  if (( BOOTLOADER_OFFSET == 0 && FLASHBIN_OFFSET == 0 )); then
+    echo "  sudo dd if='${artifact}' of=/dev/${device} conv=notrunc bs=1 count=440"
+    echo "  sudo dd if='${artifact}' of=/dev/${device} conv=notrunc bs=512 skip=1 seek=1"
+  else
+    echo "  sudo dd if='${artifact}' of=/dev/${device} conv=notrunc bs=512" \
+      "seek=$((BOOTLOADER_OFFSET / 512)) skip=$((FLASHBIN_OFFSET / 512))"
+  fi
+}
+
 fsbl_emit_next_step_commands() {
   local artifact="$1"
   local seek_blocks=0
@@ -256,10 +269,10 @@ fsbl_emit_next_step_commands() {
   echo "skip blocks:        ${skip_blocks}"
   echo
   echo "SD card:"
-  echo "  sudo dd if='${artifact}' of=/dev/<sd-device> conv=notrunc bs=512 seek=${seek_blocks} skip=${skip_blocks}"
+  fsbl_echo_dd_commands "$artifact" "<sd-device>"
   echo
   echo "eMMC:"
-  echo "  sudo dd if='${artifact}' of=/dev/<emmc-device> conv=notrunc bs=512 seek=${seek_blocks} skip=${skip_blocks}"
+  fsbl_echo_dd_commands "$artifact" "<emmc-device>"
   echo
 }
 
@@ -431,9 +444,6 @@ fsbl_resolve_source_artifact() {
 }
 
 fsbl_handle_prebuilt() {
-  if declare -F is_uboot_source_only_sysimage >/dev/null && is_uboot_source_only_sysimage "${SYSIMAGE:-}"; then
-    fsbl_die "${SYSIMAGE} has no prebuilt bootloader. Use --mode source."
-  fi
   local bootloader_url="https://source.mnt.re/reform/${BOOTLOADER_PROJECT}/-/jobs/artifacts/${BOOTLOADER_TAG}/raw/${BOOTLOADER_FILENAME}?job=build"
   local bootloader_path="$DOWNLOADS_DIR/$BOOTLOADER_FILENAME"
 
@@ -649,6 +659,9 @@ fsbl_main() {
   }
 
   fsbl_load_sysimage_config_if_needed
+  if [[ "${BOOTLOADER_SOURCE_MODE:-}" == mainline ]]; then
+    apply_mainline_uboot
+  fi
   get_fsbl_artifact
 
   if [[ "$FSBL_DIFF" -eq 1 ]]; then

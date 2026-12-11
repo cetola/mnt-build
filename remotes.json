@@ -62,6 +62,9 @@
     "reform-rk3588-uboot": {
       "url": "https://source.mnt.re/reform/reform-rk3588-uboot.git"
     },
+    "reform-spacemit-uboot": {
+      "url": "https://source.mnt.re/reform/reform-spacemit-uboot.git"
+    },
     "u-boot": {
       "url": "https://source.denx.de/u-boot/u-boot.git"
     },

@@ -19,7 +19,7 @@ The barebox checkout has two remotes. `origin` is MNT's `mnt-reform-barebox`, wh
 
 The differences worth knowing:
 
-- **Sysimage support.** Barebox is only available for the RK3588 and RK3588S sysimages (`reform-next-system-rk3588`, `pocket-reform-system-rk3588`, `pocket-reform-system-rk3588s`). Images for `pocket-reform-system-rk3588s` are only set up for barebox, since there is no U-Boot config for the Radxa CM5 here. `pocket-reform-system-k1jin` has no prebuilt U-Boot and builds it from source.
+- **Sysimage support.** Barebox is only available for the RK3588 and RK3588S sysimages (`reform-next-system-rk3588`, `pocket-reform-system-rk3588`, `pocket-reform-system-rk3588s`). Images for `pocket-reform-system-rk3588s` are only set up for barebox, since there is no U-Boot config for the Radxa CM5 here.
 - **`--reset`** is only for U-Boot. It resets the inner `u-boot/` sub-repo to the SHA `build.sh` expects (`./mnt-build uboot --sysimage <name> --reset`).
 
 See `./mnt-build uboot --help` and `./mnt-build barebox --help` for all options.
@@ -31,6 +31,12 @@ If you only need bootloader artifacts (without generating a full OS image), use 
 ```bash
 ./scripts/build-fsbl.sh --sysimage pocket-reform-system-a311d --mode source
 sudo dd if=path/to/<flash.bin> of=/dev/sdX conv=notrunc bs=512 seek=<seek> skip=<skip>
+```
+
+To work on something headed upstream, the K1 can also be built from mainline U-Boot with the patches in `xtra-patches/u-boot/u-boot/`. Use `--mode mainline` here, or `--bootloader uboot-mainline` with `image-gen.sh`. Add `--ref <ref>` to `build-fsbl.sh` to try them on a newer U-Boot.
+
+```bash
+./scripts/build-fsbl.sh --sysimage pocket-reform-system-spacemitk1 --mode mainline
 ```
 
 See `./scripts/build-fsbl.sh --help` for all options.

@@ -106,10 +106,12 @@ Options:
                             - pocket-reform-system-imx8mp
                             - reform-system-imx8mp
                             - pocket-reform-system-rk3588s
-                            - pocket-reform-system-k1jin
+                            - pocket-reform-system-spacemitk1
   --bootloader <choice>     Bootloader to use. One of:
                               uboot-prebuilt  fetch MNT's prebuilt U-Boot
                               uboot-source    build U-Boot from source
+                              uboot-mainline  build upstream U-Boot with our patches
+                                              (pocket-reform-system-spacemitk1 only)
                               barebox-source  build barebox from source
                             Default is uboot-prebuilt, except for sysimages without
                             U-Boot support (pocket-reform-system-rk3588s), which
@@ -183,8 +185,8 @@ parse_args() {
       --bootloader)
         [[ $# -lt 2 ]] && die "--bootloader requires an argument"
         case "$2" in
-          uboot-prebuilt|uboot-source|barebox-source) SELECTED_BOOTLOADER="$2" ;;
-          *) die "--bootloader must be one of: uboot-prebuilt, uboot-source, barebox-source (got: $2)" ;;
+          uboot-prebuilt|uboot-source|uboot-mainline|barebox-source) SELECTED_BOOTLOADER="$2" ;;
+          *) die "--bootloader must be one of: uboot-prebuilt, uboot-source, uboot-mainline, barebox-source (got: $2)" ;;
         esac
         shift 2
         ;;
@@ -238,8 +240,6 @@ apply_bootloader_choice() {
     SELECTED_BOOTLOADER="$(default_bootloader_for "$SYSIMAGE")"
   elif [[ "${SELECTED_BOOTLOADER}" == uboot-* ]] && is_barebox_only_sysimage "$SYSIMAGE"; then
     die "--bootloader ${SELECTED_BOOTLOADER}: $SYSIMAGE has no U-Boot support, use barebox-source"
-  elif [[ "${SELECTED_BOOTLOADER}" == uboot-prebuilt ]] && is_uboot_source_only_sysimage "$SYSIMAGE"; then
-    die "--bootloader uboot-prebuilt: $SYSIMAGE has no prebuilt U-Boot, use uboot-source"
   fi
 
   case "${SELECTED_BOOTLOADER}" in
@@ -249,6 +249,10 @@ apply_bootloader_choice() {
     uboot-source)
       log "Building U-Boot from source"
       BOOTLOADER_SOURCE_MODE="source"
+      ;;
+    uboot-mainline)
+      log "Building mainline U-Boot from source"
+      apply_mainline_uboot
       ;;
     uboot-prebuilt)
       BOOTLOADER_SOURCE_MODE="prebuilt"
@@ -513,10 +517,6 @@ install_bootloader_to_image() {
     die "Unable to determine first partition start from partition table."
   fi
 
-  if (( BOOTLOADER_OFFSET < 512 )); then
-    die "Refusing to write bootloader into first 512 bytes (BOOTLOADER_OFFSET=$BOOTLOADER_OFFSET)."
-  fi
-
   if (( required_space > first_partition_start )); then
     die "Bootloader would overlap first partition (needs ${required_space} bytes, first partition starts at ${first_partition_start})."
   fi
@@ -525,16 +525,20 @@ install_bootloader_to_image() {
     die "BOOTLOADER_OFFSET and FLASHBIN_OFFSET must be multiples of 512."
   fi
 
-  log "Writing bootloader to image (offset=$BOOTLOADER_OFFSET, skip=$FLASHBIN_OFFSET)..."
-  dd if="$bootloader_path" of="$IMAGE" conv=notrunc bs=512 \
-    seek="$((BOOTLOADER_OFFSET / 512))" skip="$((FLASHBIN_OFFSET / 512))"
-
-  if (( ${BOOTLOADER_HEAD_BYTES:-0} > 0 )); then
-    if (( BOOTLOADER_HEAD_BYTES > 440 )); then
-      die "BOOTLOADER_HEAD_BYTES=$BOOTLOADER_HEAD_BYTES would overwrite the partition table (max 440)."
+  if (( BOOTLOADER_OFFSET == 0 && FLASHBIN_OFFSET == 0 )); then
+    # Bytes 440-511 hold the partition table, so write around them.
+    if ! cmp --quiet --ignore-initial=440:0 --bytes=72 "$bootloader_path" /dev/zero; then
+      die "Bootloader has data in bytes 440-511 and would overwrite the partition table."
     fi
-    log "Writing first $BOOTLOADER_HEAD_BYTES bytes of the bootloader into sector 0..."
-    dd if="$bootloader_path" of="$IMAGE" conv=notrunc bs=1 count="$BOOTLOADER_HEAD_BYTES"
+    log "Writing bootloader to image around the partition table..."
+    dd if="$bootloader_path" of="$IMAGE" conv=notrunc bs=1 count=440
+    dd if="$bootloader_path" of="$IMAGE" conv=notrunc bs=512 skip=1 seek=1
+  elif (( BOOTLOADER_OFFSET < 512 )); then
+    die "Refusing to write bootloader into first 512 bytes (BOOTLOADER_OFFSET=$BOOTLOADER_OFFSET)."
+  else
+    log "Writing bootloader to image (offset=$BOOTLOADER_OFFSET, skip=$FLASHBIN_OFFSET)..."
+    dd if="$bootloader_path" of="$IMAGE" conv=notrunc bs=512 \
+      seek="$((BOOTLOADER_OFFSET / 512))" skip="$((FLASHBIN_OFFSET / 512))"
   fi
 }
 

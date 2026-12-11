@@ -9,7 +9,7 @@ readonly SUPPORTED_SYSIMAGES=(
   pocket-reform-system-imx8mp
   reform-system-imx8mp
   pocket-reform-system-rk3588s
-  pocket-reform-system-k1jin
+  pocket-reform-system-spacemitk1
 )
 
 # Sysimages for which barebox is a supported bootloader option.
@@ -36,25 +36,9 @@ is_barebox_only_sysimage() {
   return 1
 }
 
-# Sysimages with no MNT prebuilt U-Boot. They default to uboot-source and
-# refuse uboot-prebuilt.
-readonly UBOOT_SOURCE_ONLY_SYSIMAGES=(
-  pocket-reform-system-k1jin
-)
-
-is_uboot_source_only_sysimage() {
-  local s
-  for s in "${UBOOT_SOURCE_ONLY_SYSIMAGES[@]}"; do
-    [[ "$s" == "$1" ]] && return 0
-  done
-  return 1
-}
-
 default_bootloader_for() {
   if is_barebox_only_sysimage "$1"; then
     printf 'barebox-source'
-  elif is_uboot_source_only_sysimage "$1"; then
-    printf 'uboot-source'
   else
     printf 'uboot-prebuilt'
   fi
@@ -89,9 +73,6 @@ reset_sysimage_config() {
   # of the project's build.sh or make. Called as: <script> <checkout> <artifact name>
   # "mnt-build uboot --menuconfig" calls it as: <script> --menuconfig <checkout>
   BOOTLOADER_BUILD_SCRIPT=""
-  # Leading bytes of the artifact that also go into sector 0 (boot code area,
-  # before the partition table at byte 440).
-  BOOTLOADER_HEAD_BYTES=0
 }
 
 set_sysimage_config() {
@@ -192,6 +173,24 @@ configure_sysimage() {
   set_bootloader_filename
 }
 
+# Build upstream U-Boot plus xtra-patches/u-boot/u-boot/ instead of MNT's
+# repo, for work headed upstream.
+apply_mainline_uboot() {
+  case "$SYSIMAGE" in
+    pocket-reform-system-spacemitk1)
+      BOOTLOADER_TAG="v2027.01-rc3"
+      BOOTLOADER_BUILD_SCRIPT="k1-uboot-build.sh"
+      UBOOT_DEFCONFIG="${UBOOT_DEFCONFIG:-spacemit_k1_mnt_pocket_reform_defconfig}"
+      ;;
+    *)
+      die "Mainline U-Boot is not set up for $SYSIMAGE"
+      ;;
+  esac
+  BOOTLOADER_PROJECT="u-boot"
+  BOOTLOADER_SOURCE_MODE="source"
+  BOOTLOADER_SHA1=""
+}
+
 set_image_identity_for_sysimage() {
   case "$SYSIMAGE" in
     pocket-reform-system-a311d)
@@ -226,9 +225,11 @@ set_image_identity_for_sysimage() {
       IMAGE_PLATFORM="reform2"
       IMAGE_SOM="imx8mp"
       ;;
-    pocket-reform-system-k1jin)
+    pocket-reform-system-spacemitk1)
       IMAGE_PLATFORM="pocket"
-      IMAGE_SOM="k1jin"
+      IMAGE_SOM="spacemitk1"
+      TARGET_ARCH="riscv64"
+      UBOOT_CROSS_COMPILE="riscv64-linux-gnu-"
       ;;
     *)
       IMAGE_PLATFORM=""
@@ -263,7 +264,7 @@ set_kernel_dtb_stem_for_sysimage() {
     reform-system-imx8mp)
       KERNEL_DTB_STEM="imx8mp-mnt-reform2"
       ;;
-    pocket-reform-system-k1jin)
+    pocket-reform-system-spacemitk1)
       KERNEL_DTB_STEM="k1-bananapi-cm6-mnt-pocket-reform"
       ;;
     *)

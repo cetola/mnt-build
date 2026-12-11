@@ -20,7 +20,7 @@ _mnt_build() {
     pocket-reform-system-imx8mp
     reform-system-imx8mp
     pocket-reform-system-rk3588s
-    pocket-reform-system-k1jin
+    pocket-reform-system-spacemitk1
   )
 
   if (( CURRENT == 2 )); then

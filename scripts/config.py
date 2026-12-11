@@ -20,7 +20,7 @@ DEFAULT_KERNEL_ONLY = False
 DEFAULT_KERNEL_DIR = "mnt-linux"
 REMOTES_FILE = "remotes.json"
 REFORM_TOOLS_DIR = "reform-tools"
-REFORM_TOOLS_TAG = "1.89"
+REFORM_TOOLS_TAG = "1.90"
 MNT_KERNEL_REMOTE = "mnt"
 STABLE_KERNEL_REMOTE = "stable"
 MAINLINE_KERNEL_REMOTE = "mainline"
@@ -277,7 +277,10 @@ VENDOR_CONFIG_MAP = VENDOR_CONFIG_MAP_BY_ARCH["arm64"]
 # Upstream DTBs shipped as they are (built by the kernel, not copied in).
 EXTRA_DTB_PATHS_BY_ARCH = {
     "arm64": ["arch/arm64/boot/dts/rockchip/rk3588s-radxa-cm5-io.dtb"],
-    "riscv": ["arch/riscv/boot/dts/spacemit/k1-bananapi-cm6-io.dtb"],
+    "riscv": [
+        "arch/riscv/boot/dts/spacemit/k1-bananapi-cm6-io.dtb",
+        "arch/riscv/boot/dts/spacemit/k1-bananapi-cm6-mnt-pocket-reform.dtb",
+    ],
 }
 EXTRA_DTB_PATHS = EXTRA_DTB_PATHS_BY_ARCH["arm64"]
 

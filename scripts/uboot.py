@@ -31,7 +31,6 @@ class SysimageUBootInfo:
     defconfig: str = ""
     cross_compile: str = ""
     flashbin_offset: int = 0
-    head_bytes: int = 0
 
 
 class UBootManager:
@@ -67,7 +66,6 @@ class UBootManager:
             defconfig=data.get("UBOOT_DEFCONFIG", ""),
             cross_compile=data.get("UBOOT_CROSS_COMPILE", ""),
             flashbin_offset=int(data.get("FLASHBIN_OFFSET", "0") or "0"),
-            head_bytes=int(data.get("BOOTLOADER_HEAD_BYTES", "0") or "0"),
         )
 
     def prepare(self, sysimage: str) -> int:
@@ -251,13 +249,16 @@ class UBootManager:
         ]
         skip_blocks = info.flashbin_offset // 512
         skip = f" skip={skip_blocks}" if skip_blocks else ""
+        with open(artifact, "rb") as fh:
+            table_is_free = fh.read(512)[440:] == bytes(72)
         if seek_blocks:
             lines.append(f"  dd if={rel_artifact} of=/dev/<device> bs=512 seek={seek_blocks}{skip} conv=notrunc,fsync")
+        elif not skip_blocks and table_is_free:
+            lines.append(f"  dd if={rel_artifact} of=/dev/<device> bs=1 count=440 conv=notrunc,fsync")
+            lines.append(f"  dd if={rel_artifact} of=/dev/<device> bs=512 skip=1 seek=1 conv=notrunc,fsync")
+            lines.append("  (leaves an MBR partition table intact, not for GPT cards)")
         else:
             lines.append(f"  dd if={rel_artifact} of=/dev/<device>{skip} conv=notrunc,fsync")
-        if info.head_bytes:
-            lines.append(f"  dd if={rel_artifact} of=/dev/<device> bs=1 count={info.head_bytes} conv=notrunc,fsync")
-            lines.append("  (MBR cards only: the blob covers sectors 1-33, where a GPT header lives)")
         lines += [
             "  (replace <device> with your SD card, e.g. sda or mmcblk0)",
             "=" * 52,

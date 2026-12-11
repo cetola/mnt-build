@@ -9,9 +9,7 @@
 #        k1-uboot-build.sh --menuconfig <u-boot checkout>
 #
 # The artifact lands in the checkout as <artifact file name>. It maps disk
-# bytes from offset 0; write it from sector 1 and copy its first 80 bytes
-# into sector 0 (machine conf: BOOTLOADER_OFFSET/FLASHBIN_OFFSET=512,
-# BOOTLOADER_HEAD_BYTES=80).
+# bytes from offset 0, written around the partition table.
 #
 # --menuconfig runs menuconfig on the build's .config. The next build starts
 # again from the defconfig, so a change that should stay goes in the defconfig.
