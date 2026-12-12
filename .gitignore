@@ -19,6 +19,7 @@ scripts/riscv-libs-staging/
 barebox*.log
 /dtbs/
 /module-out/
+/extmod-build/
 /mnt-linux/
 /reform-tools/
 /configs/k1/fsbl-signing-key.pem

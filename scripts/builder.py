@@ -556,6 +556,35 @@ class KernelBuilder:
 
         self.logger.info(f"{Colors.GREEN}✓{Colors.RESET} LPC module built")
 
+    def build_rtl8852bs_module(self):
+        if self.arch != "riscv":
+            return
+
+        self.logger.info("Building RTL8852BS module...")
+        root = self.config.build_dir
+        self.run_command([
+            'env',
+            f'KDIR={self.config.linux_dir}',
+            f'CROSS_COMPILE={self.cross_compile or ""}',
+            f'JOBS={self.config.jobs}',
+            'bash', str(root / "extmod/rtl8852bs/build.sh"),
+        ], cwd=root, stream_output=True)
+
+        self.run_command([
+            'make',
+            *self._make_kernel_vars(),
+            f'-C{self.config.linux_dir}',
+            f'M={root / "extmod-build/rtl8852bs/work"}',
+            f'INSTALL_MOD_PATH={self.config.linux_dir / "modules"}',
+            'INSTALL_MOD_STRIP=1',
+            'modules_install'
+        ], cwd=root, stream_output=True)
+
+        if not any((self.modules_install_path() / "updates").glob("8852bs.ko*")):
+            raise BuildError("RTL8852BS module was not installed into the modules tree")
+
+        self.logger.info(f"{Colors.GREEN}✓{Colors.RESET} RTL8852BS module built")
+
     # ------------------------------------------------------------------
     # Rebuilding a few modules against an existing build
     # ------------------------------------------------------------------

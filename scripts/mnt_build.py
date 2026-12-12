@@ -152,6 +152,7 @@ def run_build(version: str = DEFAULT_KERNEL_VERSION, build_dir: Optional[Path] =
         else:
             builder.log_phase("Out-of-Tree Modules")
             builder.build_lpc_module()
+            builder.build_rtl8852bs_module()
             builder.log_phase("Packaging")
             builder.create_module_tarballs()
             builder.create_tarball()
