@@ -29,6 +29,8 @@ else
 fi
 
 readonly ARCHRISCV_KERNEL_ENV="/tmp/mnt-kernel.env"
+ARCHRISCV_FIRMWARE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../firmware" && pwd)"
+readonly ARCHRISCV_FIRMWARE
 
 distro_prepare_rootfs() {
   local mirrorlist="$ROOT_MNT/etc/pacman.d/mirrorlist"
@@ -45,6 +47,9 @@ DTB_STEM='$KERNEL_DTB_STEM'
 BOOTARGS='${BOOTARGS:-}'
 KERNEL_FROM_TARBALL='$([[ -n "$KERNEL_TARBALL" ]] && echo 1 || echo 0)'
 EOF
+
+  # Fallback copies for install.sh, which cannot see the mnt-build tree.
+  cp -r "$ARCHRISCV_FIRMWARE" "$ROOT_MNT/tmp/mnt-firmware"
 }
 
 if [[ -n "$KERNEL_TARBALL" ]]; then

@@ -33,7 +33,7 @@ pacman_retry "${PACMAN[@]}" -Syu --noconfirm
 if [[ "$KERNEL_FROM_TARBALL" == 1 ]]; then
   : "${KREL:?}" "${DTB:?}"
   echo "Installing essential packages..."
-  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base dracut networkmanager sudo openssh
+  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base dracut networkmanager sudo openssh wireless-regdb
 
   [[ -f "/usr/lib/modules/$KREL/modules.order" ]] || { echo "kernel modules for $KREL missing" >&2; exit 1; }
   echo "Running depmod for $KREL..."
@@ -47,7 +47,7 @@ if [[ "$KERNEL_FROM_TARBALL" == 1 ]]; then
   KERNEL_FDT="/dtbs/$DTB"
 else
   echo "Installing essential packages..."
-  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base base-devel git cpio dracut networkmanager sudo openssh
+  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base base-devel git cpio dracut networkmanager sudo openssh wireless-regdb
 
   KERNEL_PKG="linux-mnt-reform-rc-bin"
   AUR_DIR="/tmp/$KERNEL_PKG-aur"
@@ -77,6 +77,23 @@ else
   KERNEL_INITRD="/initramfs-linux-rc"
   KERNEL_FDT="/mnt-reform-rc.dtb"
 fi
+
+echo "Installing RTL8852BS Bluetooth firmware..."
+# Not in upstream linux-firmware.
+FW_URL="https://raw.githubusercontent.com/armbian/firmware/46c7dd05853051a0ad6b6703fbbf788791acc8c2/rtl_bt"
+FW_LOCAL="/tmp/mnt-firmware/rtl_bt"
+FW_TMP="$(mktemp -d)"
+(
+  cd "$FW_TMP"
+  if ! { curl -fL --retry 2 -O "$FW_URL/rtl8852bs_fw.bin" -O "$FW_URL/rtl8852bs_config.bin" &&
+         sha256sum --check --status "$FW_LOCAL/SHA256SUMS"; }; then
+    echo "WARNING: firmware download failed, using the copy from mnt-build" >&2
+    cp "$FW_LOCAL"/*.bin .
+  fi
+  sha256sum --check --strict "$FW_LOCAL/SHA256SUMS"
+  install -Dm644 -t /usr/lib/firmware/rtl_bt rtl8852bs_fw.bin rtl8852bs_config.bin
+)
+rm -rf "$FW_TMP" /tmp/mnt-firmware
 
 echo "Setting root password (root)..."
 echo 'root:root' | chpasswd
