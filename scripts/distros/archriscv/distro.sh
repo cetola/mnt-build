@@ -24,6 +24,8 @@ DISTRO_CHROOT_INSTALLER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install.s
 DISTRO_SUMMARY_NOTE="Kernel installed from the mnt-build kernel tarball"
 
 readonly ARCHRISCV_KERNEL_ENV="/tmp/mnt-kernel.env"
+ARCHRISCV_FIRMWARE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../firmware" && pwd)"
+readonly ARCHRISCV_FIRMWARE
 
 distro_prepare_rootfs() {
   local mirrorlist="$ROOT_MNT/etc/pacman.d/mirrorlist"
@@ -34,6 +36,9 @@ distro_prepare_rootfs() {
 Server = https://riscv.mirror.pkgbuild.com/repo/$repo
 Server = https://archriscv.felixc.at/repo/$repo
 EOF
+
+  # Fallback copies for install.sh, which cannot see the mnt-build tree.
+  cp -r "$ARCHRISCV_FIRMWARE" "$ROOT_MNT/tmp/mnt-firmware"
 }
 
 distro_install_kernel_files() {
