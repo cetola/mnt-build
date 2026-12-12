@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sat, 12 Dec 2026 22:10:09 +0000
+Subject: [PATCH 2/3] riscv: dts: spacemit: k1: add the SDIO controller
+
+Add the second SDHCI controller and its MMC2 pins. Boards use it for an
+SDIO WiFi module.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/boot/dts/spacemit/k1-pinctrl.dtsi | 18 ++++++++++++++++++
+ arch/riscv/boot/dts/spacemit/k1.dtsi         | 13 +++++++++++++
+ 2 files changed, 31 insertions(+)
+
+diff --git a/arch/riscv/boot/dts/spacemit/k1-pinctrl.dtsi b/arch/riscv/boot/dts/spacemit/k1-pinctrl.dtsi
+index 8c57ca0..daa6d04 100644
+--- a/arch/riscv/boot/dts/spacemit/k1-pinctrl.dtsi
++++ b/arch/riscv/boot/dts/spacemit/k1-pinctrl.dtsi
+@@ -646,4 +646,22 @@
+ 			power-source = <1800>;
+ 		};
+ 	};
++
++	mmc2_cfg: mmc2-cfg {
++		mmc2-data-cmd-pins {
++			pinmux = <K1_PADCONF(15, 1)>,	/* mmc2_d3 */
++				 <K1_PADCONF(16, 1)>,	/* mmc2_d2 */
++				 <K1_PADCONF(17, 1)>,	/* mmc2_d1 */
++				 <K1_PADCONF(18, 1)>,	/* mmc2_d0 */
++				 <K1_PADCONF(19, 1)>;	/* mmc2_cmd */
++			bias-pull-up = <0>;
++			drive-strength = <32>;
++		};
++
++		mmc2-clk-pins {
++			pinmux = <K1_PADCONF(20, 1)>;	/* mmc2_clk */
++			bias-pull-up = <0>;
++			drive-strength = <32>;
++		};
++	};
+ };
+diff --git a/arch/riscv/boot/dts/spacemit/k1.dtsi b/arch/riscv/boot/dts/spacemit/k1.dtsi
+index c12365b..5ca33a6 100644
+--- a/arch/riscv/boot/dts/spacemit/k1.dtsi
++++ b/arch/riscv/boot/dts/spacemit/k1.dtsi
+@@ -1462,6 +1462,19 @@
+ 				status = "disabled";
+ 			};
+ 
++			sdhci1: mmc@d4280800 {
++				compatible = "spacemit,k1-sdhci";
++				reg = <0x0 0xd4280800 0x0 0x200>;
++				clocks = <&syscon_apmu CLK_SDH_AXI>,
++					 <&syscon_apmu CLK_SDH1>;
++				clock-names = "core", "io";
++				resets = <&syscon_apmu RESET_SDH_AXI>,
++					 <&syscon_apmu RESET_SDH1>;
++				reset-names = "axi", "sdh";
++				interrupts = <100>;
++				status = "disabled";
++			};
++
+ 			emmc: mmc@d4281000 {
+ 				compatible = "spacemit,k1-sdhci";
+ 				reg = <0x0 0xd4281000 0x0 0x200>;

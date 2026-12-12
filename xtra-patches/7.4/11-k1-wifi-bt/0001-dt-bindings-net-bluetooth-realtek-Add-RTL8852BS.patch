@@ -1,0 +1,62 @@
+From c21f8cff7503fa699722e8518a09f5e5d7d782d0 Mon Sep 17 00:00:00 2001
+From: Frédéric Mahé <frederic.mahe@cirad.fr>
+Date: Wed, 11 Nov 2026 10:45:56 +0100
+Subject: dt-bindings: net: bluetooth: realtek: Add RTL8852BS
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The RTL8852BS is a Wi-Fi 6 + Bluetooth 5.2 chip with Wi-Fi on SDIO
+and Bluetooth on UART (H5). Its Bluetooth part works with the
+RTL8822CS driver data, so use realtek,rtl8822cs-bt as fallback.
+
+This patch was prepared with the help of an AI assistant (Claude),
+which also ran the tests.
+
+Signed-off-by: Frédéric Mahé <frederic.mahe@cirad.fr>
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
+Reviewed-by: Alistair Francis <alistair@alistair23.me>
+Reviewed-by: Troy Mitchell <troy.mitchell@linux.spacemit.com>
+Signed-off-by: Luiz Augusto von Dentz <luiz.von.dentz@intel.com>
+---
+ .../devicetree/bindings/net/bluetooth/realtek,bluetooth.yaml  | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/net/bluetooth/realtek,bluetooth.yaml b/Documentation/devicetree/bindings/net/bluetooth/realtek,bluetooth.yaml
+index 7d567122bac9b..ffdf13b0561d3 100644
+--- a/Documentation/devicetree/bindings/net/bluetooth/realtek,bluetooth.yaml
++++ b/Documentation/devicetree/bindings/net/bluetooth/realtek,bluetooth.yaml
+@@ -4,16 +4,16 @@
+ $id: http://devicetree.org/schemas/net/bluetooth/realtek,bluetooth.yaml#
+ $schema: http://devicetree.org/meta-schemas/core.yaml#
+ 
+-title: RTL8723BS/RTL8723CS/RTL8821CS/RTL8822CS Bluetooth
++title: RTL8723BS/RTL8723CS/RTL8821CS/RTL8822CS/RTL8852BS Bluetooth
+ 
+ maintainers:
+   - Vasily Khoruzhick <anarsoul@gmail.com>
+   - Alistair Francis <alistair@alistair23.me>
+ 
+ description:
+-  RTL8723BS/RTL8723CS/RTL8821CS/RTL8822CS is a WiFi + BT chip. WiFi part
+-  is connected over SDIO, while BT is connected over serial. It speaks
+-  H5 protocol with few extra commands to upload firmware and change
++  RTL8723BS/RTL8723CS/RTL8821CS/RTL8822CS/RTL8852BS is a WiFi + BT chip.
++  WiFi part is connected over SDIO, while BT is connected over serial. It
++  speaks H5 protocol with few extra commands to upload firmware and change
+   module speed.
+ 
+ properties:
+@@ -28,6 +28,9 @@ properties:
+           - enum:
+               - realtek,rtl8821cs-bt
+           - const: realtek,rtl8723bs-bt
++      - items:
++          - const: realtek,rtl8852bs-bt
++          - const: realtek,rtl8822cs-bt
+ 
+   device-wake-gpios:
+     maxItems: 1
+-- 
+cgit 1.3.1-korg
+
