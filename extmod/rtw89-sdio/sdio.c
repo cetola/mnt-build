@@ -3,6 +3,7 @@
 #include <linux/iopoll.h>
 #include <linux/module.h>
 #include "debug.h"
+#include "reg.h"
 #include "sdio.h"
 #include "txrx.h"
 
@@ -92,17 +93,42 @@ static void rtw89_sdio_indirect_write(struct sdio_func *func, u32 addr,
 	}
 }
 
+/* CMAC registers read as dead while their clock is gated. */
+static u32 rtw89_sdio_read_cmac(struct sdio_func *func, u32 addr, int *err)
+{
+	__le32 data = 0, ck_en = cpu_to_le32(U32_MAX);
+	int i;
+
+	for (i = 0; i < RTW89_SDIO_CMAC_RETRY && !*err; i++) {
+		rtw89_sdio_indirect_read(func, addr & ~3, (u8 *)&data, 4, err);
+		if (le32_to_cpu(data) != RTW89_R32_DEAD)
+			break;
+		rtw89_sdio_indirect_write(func, R_AX_CK_EN, (u8 *)&ck_en, 4,
+					  err);
+	}
+
+	return le32_to_cpu(data) >> ((addr & 3) * 8);
+}
+
 static u32 rtw89_sdio_read(struct rtw89_dev *rtwdev, u32 addr, int len)
 {
 	struct sdio_func *func = rtw89_sdio_func(rtwdev);
 	__le32 data = 0;
+	u32 val = 0;
 	int err = 0;
 
 	sdio_claim_host(func);
-	if (rtw89_sdio_is_local(addr))
-		rtw89_sdio_read_bytes(func, addr, (u8 *)&data, len, &err);
-	else
-		rtw89_sdio_indirect_read(func, addr, (u8 *)&data, len, &err);
+	if (addr >= RTW89_SDIO_CMAC_START && addr <= RTW89_SDIO_CMAC_END) {
+		val = rtw89_sdio_read_cmac(func, addr, &err);
+	} else {
+		if (rtw89_sdio_is_local(addr))
+			rtw89_sdio_read_bytes(func, addr, (u8 *)&data, len,
+					      &err);
+		else
+			rtw89_sdio_indirect_read(func, addr, (u8 *)&data, len,
+						 &err);
+		val = le32_to_cpu(data);
+	}
 	sdio_release_host(func);
 
 	if (err) {
@@ -111,7 +137,7 @@ static u32 rtw89_sdio_read(struct rtw89_dev *rtwdev, u32 addr, int len)
 		return RTW89_R32_DEAD;
 	}
 
-	return le32_to_cpu(data);
+	return val;
 }
 
 static void rtw89_sdio_write(struct rtw89_dev *rtwdev, u32 addr, u32 val,
@@ -181,7 +207,123 @@ static int rtw89_sdio_ops_mac_pre_init(struct rtw89_dev *rtwdev)
 
 static int rtw89_sdio_ops_mac_pre_deinit(struct rtw89_dev *rtwdev)
 {
+	rtw89_write32(rtwdev, R_AX_SDIO_HIMR, 0);
+
 	return 0;
+}
+
+static void rtw89_sdio_set_intr(struct rtw89_dev *rtwdev, bool enable)
+{
+	rtw89_write32(rtwdev, R_AX_SDIO_HIMR,
+		      enable ? B_AX_SDIO_RX_REQUEST_INT_EN : 0);
+}
+
+static int rtw89_sdio_ops_mac_post_init(struct rtw89_dev *rtwdev)
+{
+	rtw89_write32_clr(rtwdev, R_AX_RXDMA_SETTING, B_AX_PLE_BURST_READ);
+	rtw89_sdio_set_intr(rtwdev, true);
+
+	return 0;
+}
+
+static void rtw89_sdio_rx_parse(struct rtw89_dev *rtwdev, u8 *ptr, u32 len)
+{
+	struct rtw89_rx_desc_info desc_info;
+	struct sk_buff *skb;
+	u32 offset, next;
+
+	while (len >= sizeof(struct rtw89_rxdesc_short)) {
+		memset(&desc_info, 0, sizeof(desc_info));
+		rtw89_chip_query_rxdesc(rtwdev, &desc_info, ptr, 0);
+
+		offset = desc_info.offset + desc_info.rxd_len;
+		if (len < offset + desc_info.pkt_size) {
+			rtw89_debug(rtwdev, RTW89_DBG_HCI,
+				    "truncated RX packet %u > %u\n",
+				    offset + desc_info.pkt_size, len);
+			return;
+		}
+
+		skb = rtw89_alloc_skb_for_rx(rtwdev, desc_info.pkt_size);
+		if (!skb)
+			return;
+
+		skb_put_data(skb, ptr + offset, desc_info.pkt_size);
+		rtw89_core_rx(rtwdev, &desc_info, skb);
+
+		next = ALIGN(offset + desc_info.pkt_size, RTW89_SDIO_RX_ALIGN);
+		if (next >= len)
+			return;
+
+		ptr += next;
+		len -= next;
+	}
+}
+
+/*
+ * A failed read is repeated to drain the chip's FIFO, but what the repeat
+ * returns can't be trusted, so the caller drops it and gets -EAGAIN.
+ */
+static int rtw89_sdio_read_fifo(struct rtw89_dev *rtwdev, u32 len)
+{
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+	struct sdio_func *func = rtwsdio->func;
+	int size = sdio_align_size(func, len);
+	int err, i;
+
+	for (i = 0; i < RTW89_SDIO_RX_TRIES; i++) {
+		err = sdio_memcpy_fromio(func, rtwsdio->rx_buf,
+					 RTW89_SDIO_RX_FIFO, size);
+		if (!err)
+			return i ? -EAGAIN : 0;
+
+		rtw89_warn(rtwdev, "RX read of %u (%d) bytes failed: %d\n",
+			   len, size, err);
+	}
+
+	return err;
+}
+
+static void rtw89_sdio_interrupt(struct sdio_func *func)
+{
+	struct rtw89_dev *rtwdev = sdio_get_drvdata(func);
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+	u32 len, total = 0;
+	int err = 0;
+
+	while (total < RTW89_SDIO_RX_BUF_SIZE) {
+		len = sdio_readl(func, R_AX_SDIO_RX_REQ_LEN, &err);
+		if (err) {
+			rtw89_warn(rtwdev, "failed to read RX length: %d\n",
+				   err);
+			break;
+		}
+
+		len = FIELD_GET(B_AX_SDIO_RX_REQ_LEN, len);
+		if (!len)
+			break;
+
+		if (len > RTW89_SDIO_RX_BUF_SIZE) {
+			err = -EMSGSIZE;
+			break;
+		}
+
+		err = rtw89_sdio_read_fifo(rtwdev, len);
+		if (!err)
+			rtw89_sdio_rx_parse(rtwdev, rtwsdio->rx_buf, len);
+		else if (err == -EAGAIN)
+			err = 0;
+		else
+			break;
+
+		total += len;
+	}
+
+	/* The line stays asserted while data is pending, so mask it. */
+	if (err) {
+		rtw89_err(rtwdev, "RX failed, interrupt disabled: %d\n", err);
+		rtw89_sdio_set_intr(rtwdev, false);
+	}
 }
 
 static int rtw89_sdio_write_port(struct rtw89_dev *rtwdev, u8 ch_dma,
@@ -214,7 +356,6 @@ static int rtw89_sdio_write_port(struct rtw89_dev *rtwdev, u8 ch_dma,
 static int rtw89_sdio_ops_tx_write(struct rtw89_dev *rtwdev,
 				   struct rtw89_core_tx_request *tx_req)
 {
-	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
 	struct rtw89_tx_desc_info *desc_info = &tx_req->desc_info;
 	u32 txdesc_size = rtwdev->chip->h2c_desc_size;
 	struct sk_buff *skb = tx_req->skb;
@@ -236,7 +377,6 @@ static int rtw89_sdio_ops_tx_write(struct rtw89_dev *rtwdev,
 		return ret;
 	}
 
-	rtwsdio->h2c_count++;
 	dev_kfree_skb_any(skb);
 
 	return 0;
@@ -267,6 +407,39 @@ rtw89_sdio_ops_check_and_reclaim_tx_resource(struct rtw89_dev *rtwdev, u8 txch)
 	return FIELD_GET(B_AX_SDIO_ACH12_AVAL_PG, val);
 }
 
+static void rtw89_sdio_ops_nothing(struct rtw89_dev *rtwdev)
+{
+}
+
+static int rtw89_sdio_ops_start(struct rtw89_dev *rtwdev)
+{
+	return 0;
+}
+
+static void rtw89_sdio_ops_stop(struct rtw89_dev *rtwdev)
+{
+	rtw89_write32(rtwdev, R_AX_SDIO_HIMR, 0);
+}
+
+static void rtw89_sdio_ops_pause(struct rtw89_dev *rtwdev, bool pause)
+{
+}
+
+static void rtw89_sdio_ops_switch_mode(struct rtw89_dev *rtwdev, bool low_power)
+{
+}
+
+static int rtw89_sdio_ops_deinit(struct rtw89_dev *rtwdev)
+{
+	return 0;
+}
+
+static int rtw89_sdio_ops_mac_lv1_rcvy(struct rtw89_dev *rtwdev,
+				       enum rtw89_lv1_rcvy_step step)
+{
+	return -EOPNOTSUPP;
+}
+
 static const struct rtw89_hci_ops rtw89_sdio_ops = {
 	.read8		= rtw89_sdio_ops_read8,
 	.read16		= rtw89_sdio_ops_read16,
@@ -277,6 +450,17 @@ static const struct rtw89_hci_ops rtw89_sdio_ops = {
 
 	.mac_pre_init	= rtw89_sdio_ops_mac_pre_init,
 	.mac_pre_deinit	= rtw89_sdio_ops_mac_pre_deinit,
+	.mac_post_init	= rtw89_sdio_ops_mac_post_init,
+	.deinit		= rtw89_sdio_ops_deinit,
+
+	.start		= rtw89_sdio_ops_start,
+	.stop		= rtw89_sdio_ops_stop,
+	.reset		= rtw89_sdio_ops_nothing,
+	.pause		= rtw89_sdio_ops_pause,
+	.switch_mode	= rtw89_sdio_ops_switch_mode,
+	.recalc_int_mit	= rtw89_sdio_ops_nothing,
+	.mac_lv1_rcvy	= rtw89_sdio_ops_mac_lv1_rcvy,
+	.dump_err_status = rtw89_sdio_ops_nothing,
 
 	.tx_write	= rtw89_sdio_ops_tx_write,
 	.tx_kick_off	= rtw89_sdio_ops_tx_kick_off,
@@ -302,6 +486,15 @@ int rtw89_sdio_probe(struct sdio_func *func,
 	rtwdev->hci.type = RTW89_HCI_TYPE_SDIO;
 	rtwdev->hci.dle_type = RTW89_HCI_DLE_TYPE_SDIO;
 
+	rtwsdio->rx_buf = kmalloc(RTW89_SDIO_RX_BUF_SIZE, GFP_KERNEL);
+	if (!rtwsdio->rx_buf) {
+		ret = -ENOMEM;
+		goto err_free_hw;
+	}
+
+	sdio_set_drvdata(func, rtwdev);
+	SET_IEEE80211_DEV(rtwdev->hw, &func->dev);
+
 	sdio_claim_host(func);
 	ret = sdio_enable_func(func);
 	if (!ret) {
@@ -312,7 +505,7 @@ int rtw89_sdio_probe(struct sdio_func *func,
 	sdio_release_host(func);
 	if (ret) {
 		rtw89_err(rtwdev, "failed to set up SDIO function: %d\n", ret);
-		goto err_free_hw;
+		goto err_free_buf;
 	}
 
 	ret = rtw89_core_init(rtwdev);
@@ -322,23 +515,42 @@ int rtw89_sdio_probe(struct sdio_func *func,
 	}
 
 	ret = rtw89_chip_info_setup(rtwdev);
-	rtw89_info(rtwdev, "chip cut %u, %u firmware packets sent, setup returned %d\n",
-		   rtwdev->hal.cv, rtwsdio->h2c_count, ret);
-	if (ret)
+	if (ret) {
+		rtw89_err(rtwdev, "failed to setup chip information: %d\n",
+			  ret);
 		goto err_core_deinit;
+	}
 
-	rtw89_info(rtwdev, "MAC address %pM\n", rtwdev->efuse.addr);
+	sdio_claim_host(func);
+	ret = sdio_claim_irq(func, rtw89_sdio_interrupt);
+	sdio_release_host(func);
+	if (ret) {
+		rtw89_err(rtwdev, "failed to claim interrupt: %d\n", ret);
+		goto err_core_deinit;
+	}
 
-	sdio_set_drvdata(func, rtwdev);
+	ret = rtw89_core_register(rtwdev);
+	if (ret) {
+		rtw89_err(rtwdev, "failed to register core: %d\n", ret);
+		goto err_release_irq;
+	}
+
+	set_bit(RTW89_FLAG_PROBE_DONE, rtwdev->flags);
 
 	return 0;
 
+err_release_irq:
+	sdio_claim_host(func);
+	sdio_release_irq(func);
+	sdio_release_host(func);
 err_core_deinit:
 	rtw89_core_deinit(rtwdev);
 err_disable_func:
 	sdio_claim_host(func);
 	sdio_disable_func(func);
 	sdio_release_host(func);
+err_free_buf:
+	kfree(rtwsdio->rx_buf);
 err_free_hw:
 	rtw89_free_ieee80211_hw(rtwdev);
 
@@ -349,11 +561,17 @@ EXPORT_SYMBOL(rtw89_sdio_probe);
 void rtw89_sdio_remove(struct sdio_func *func)
 {
 	struct rtw89_dev *rtwdev = sdio_get_drvdata(func);
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
 
+	rtw89_core_unregister(rtwdev);
+	sdio_claim_host(func);
+	sdio_release_irq(func);
+	sdio_release_host(func);
 	rtw89_core_deinit(rtwdev);
 	sdio_claim_host(func);
 	sdio_disable_func(func);
 	sdio_release_host(func);
+	kfree(rtwsdio->rx_buf);
 	rtw89_free_ieee80211_hw(rtwdev);
 }
 EXPORT_SYMBOL(rtw89_sdio_remove);

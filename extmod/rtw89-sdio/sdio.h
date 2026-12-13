@@ -24,6 +24,11 @@
 #define B_AX_EN_RPT_TXCRC		BIT(9)
 #define R_AX_SDIO_TXPG_WP		0x1110
 #define B_AX_SDIO_ACH12_AVAL_PG		GENMASK(28, 16)
+#define R_AX_SDIO_HIMR			0x1100
+#define B_AX_SDIO_RX_REQUEST_INT_EN	BIT(0)
+#define R_AX_SDIO_RX_REQ_LEN		0x1108
+#define B_AX_SDIO_RX_REQ_LEN		GENMASK(17, 0)
+#define B_AX_PLE_BURST_READ		BIT(24)
 #define B_AX_SDIO_DATA_PAD_SMT		BIT(19)
 
 #define RTW89_SDIO_TX_BASE		0x10000
@@ -34,9 +39,18 @@
 
 #define RTW89_SDIO_BLOCK_SIZE		512
 
+#define RTW89_SDIO_RX_FIFO		0x1F00
+#define RTW89_SDIO_RX_BUF_SIZE		SZ_64K
+#define RTW89_SDIO_RX_ALIGN		8
+#define RTW89_SDIO_RX_TRIES		3
+
+#define RTW89_SDIO_CMAC_START		0xC000
+#define RTW89_SDIO_CMAC_END		0xFFFF
+#define RTW89_SDIO_CMAC_RETRY		10
+
 struct rtw89_sdio {
 	struct sdio_func *func;
-	unsigned int h2c_count;
+	u8 *rx_buf;
 };
 
 int rtw89_sdio_probe(struct sdio_func *func,
