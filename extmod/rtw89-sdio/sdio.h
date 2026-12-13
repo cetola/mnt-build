@@ -44,6 +44,11 @@
 #define RTW89_SDIO_RX_ALIGN		8
 #define RTW89_SDIO_RX_TRIES		3
 
+#define RTW89_SDIO_PHY_START		0x10000
+/* The largest address a CMD53 can carry */
+#define RTW89_SDIO_ADDR_MAX		0x1FFFF
+#define RTW89_SDIO_IO_TRIES		3
+
 #define RTW89_SDIO_CMAC_START		0xC000
 #define RTW89_SDIO_CMAC_END		0xFFFF
 #define RTW89_SDIO_CMAC_RETRY		10

@@ -19,6 +19,63 @@ static bool rtw89_sdio_is_local(u32 addr)
 	return addr >= RTW89_SDIO_LOCAL_START && addr < RTW89_SDIO_LOCAL_END;
 }
 
+/*
+ * The indirect window can stall on PHY registers, so reach those directly
+ * whenever the chip is powered.
+ */
+static bool rtw89_sdio_is_direct(struct rtw89_dev *rtwdev, u32 addr, int len)
+{
+	return addr >= RTW89_SDIO_PHY_START && addr <= RTW89_SDIO_ADDR_MAX &&
+	       IS_ALIGNED(addr, len) &&
+	       test_bit(RTW89_FLAG_POWERON, rtwdev->flags);
+}
+
+static u32 rtw89_sdio_direct_read_once(struct sdio_func *func, u32 addr,
+				       int len, int *err)
+{
+	switch (len) {
+	case 1:
+		return sdio_readb(func, addr, err);
+	case 2:
+		return sdio_readw(func, addr, err);
+	default:
+		return sdio_readl(func, addr, err);
+	}
+}
+
+static u32 rtw89_sdio_direct_read(struct sdio_func *func, u32 addr, int len,
+				  int *err)
+{
+	u32 val = 0;
+	int i;
+
+	for (i = 0; i < RTW89_SDIO_IO_TRIES; i++) {
+		*err = 0;
+		val = rtw89_sdio_direct_read_once(func, addr, len, err);
+		if (!*err)
+			break;
+		dev_warn(&func->dev, "retry read 0x%x: %d\n", addr, *err);
+	}
+
+	return val;
+}
+
+static void rtw89_sdio_direct_write_once(struct sdio_func *func, u32 addr,
+					 u32 val, int len, int *err)
+{
+	switch (len) {
+	case 1:
+		sdio_writeb(func, val, addr, err);
+		break;
+	case 2:
+		sdio_writew(func, val, addr, err);
+		break;
+	default:
+		sdio_writel(func, val, addr, err);
+		break;
+	}
+}
+
 static void rtw89_sdio_read_bytes(struct sdio_func *func, u32 addr, u8 *buf,
 				  int len, int *err)
 {
@@ -93,6 +150,20 @@ static void rtw89_sdio_indirect_write(struct sdio_func *func, u32 addr,
 	}
 }
 
+static void rtw89_sdio_direct_write(struct sdio_func *func, u32 addr, u32 val,
+				    int len, int *err)
+{
+	int i;
+
+	for (i = 0; i < RTW89_SDIO_IO_TRIES; i++) {
+		*err = 0;
+		rtw89_sdio_direct_write_once(func, addr, val, len, err);
+		if (!*err)
+			break;
+		dev_warn(&func->dev, "retry write 0x%x: %d\n", addr, *err);
+	}
+}
+
 /* CMAC registers read as dead while their clock is gated. */
 static u32 rtw89_sdio_read_cmac(struct sdio_func *func, u32 addr, int *err)
 {
@@ -120,6 +191,8 @@ static u32 rtw89_sdio_read(struct rtw89_dev *rtwdev, u32 addr, int len)
 	sdio_claim_host(func);
 	if (addr >= RTW89_SDIO_CMAC_START && addr <= RTW89_SDIO_CMAC_END) {
 		val = rtw89_sdio_read_cmac(func, addr, &err);
+	} else if (rtw89_sdio_is_direct(rtwdev, addr, len)) {
+		val = rtw89_sdio_direct_read(func, addr, len, &err);
 	} else {
 		if (rtw89_sdio_is_local(addr))
 			rtw89_sdio_read_bytes(func, addr, (u8 *)&data, len,
@@ -150,6 +223,8 @@ static void rtw89_sdio_write(struct rtw89_dev *rtwdev, u32 addr, u32 val,
 	sdio_claim_host(func);
 	if (rtw89_sdio_is_local(addr))
 		rtw89_sdio_write_bytes(func, addr, (u8 *)&data, len, &err);
+	else if (rtw89_sdio_is_direct(rtwdev, addr, len))
+		rtw89_sdio_direct_write(func, addr, val, len, &err);
 	else
 		rtw89_sdio_indirect_write(func, addr, (u8 *)&data, len, &err);
 	sdio_release_host(func);
