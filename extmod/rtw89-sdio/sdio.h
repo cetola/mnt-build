@@ -4,6 +4,7 @@
 
 #include <linux/mmc/sdio_func.h>
 #include "core.h"
+#include "txrx.h"
 
 #define RTW89_SDIO_LOCAL_START		0x1000
 #define RTW89_SDIO_LOCAL_END		0x1F00
@@ -23,6 +24,10 @@
 #define R_AX_SDIO_BUS_CTRL		0x1084
 #define B_AX_EN_RPT_TXCRC		BIT(9)
 #define R_AX_SDIO_TXPG_WP		0x1110
+#define B_AX_SDIO_WP_AVAL_PG		GENMASK(12, 0)
+/* Pages in use, two channels to a register */
+#define R_AX_SDIO_TXPG_0		0x1114
+#define B_AX_SDIO_USE_PG		GENMASK(12, 0)
 #define B_AX_SDIO_ACH12_AVAL_PG		GENMASK(28, 16)
 #define R_AX_SDIO_HIMR			0x1100
 #define B_AX_SDIO_RX_REQUEST_INT_EN	BIT(0)
@@ -39,6 +44,13 @@
 
 #define RTW89_SDIO_BLOCK_SIZE		512
 
+#define RTW89_SDIO_TX_QUEUE_LEN		64
+/* Firmware download queues a few hundred packets at once */
+#define RTW89_SDIO_H2C_QUEUE_LEN	1024
+#define RTW89_SDIO_PLE_PAGE		128
+/* Room the chip adds to every frame: reserved space and payload descriptor */
+#define RTW89_SDIO_PLE_OVERHEAD		(32 + 24)
+
 #define RTW89_SDIO_RX_FIFO		0x1F00
 #define RTW89_SDIO_RX_BUF_SIZE		SZ_64K
 #define RTW89_SDIO_RX_ALIGN		8
@@ -54,8 +66,12 @@
 #define RTW89_SDIO_CMAC_RETRY		10
 
 struct rtw89_sdio {
+	struct rtw89_dev *rtwdev;
 	struct sdio_func *func;
 	u8 *rx_buf;
+	struct workqueue_struct *tx_wq;
+	struct delayed_work tx_work;
+	struct sk_buff_head tx_queue[RTW89_TXCH_NUM];
 };
 
 int rtw89_sdio_probe(struct sdio_func *func,

@@ -3,9 +3,13 @@
 #include <linux/iopoll.h>
 #include <linux/module.h>
 #include "debug.h"
+#include "mac.h"
 #include "reg.h"
 #include "sdio.h"
-#include "txrx.h"
+
+/* Temporary: the automatic data rate fails to get frames acknowledged */
+static bool rtw89_sdio_fixed_rate = true;
+module_param_named(fixed_rate, rtw89_sdio_fixed_rate, bool, 0644);
 
 static struct sdio_func *rtw89_sdio_func(struct rtw89_dev *rtwdev)
 {
@@ -181,6 +185,71 @@ static u32 rtw89_sdio_read_cmac(struct sdio_func *func, u32 addr, int *err)
 	return le32_to_cpu(data) >> ((addr & 3) * 8);
 }
 
+static int rtw89_sdio_write_port(struct rtw89_dev *rtwdev, u8 ch_dma,
+				 const void *data, unsigned int len)
+{
+	struct sdio_func *func = rtw89_sdio_func(rtwdev);
+	u32 addr = RTW89_SDIO_TX_BASE |
+		   FIELD_PREP(RTW89_SDIO_TX_CH, ch_dma) |
+		   FIELD_PREP(RTW89_SDIO_TX_LEN, DIV_ROUND_UP(len, 8));
+	unsigned int size;
+	u8 *buf;
+	int ret;
+
+	size = sdio_align_size(func, ALIGN(len, 8));
+	buf = kzalloc(size, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	memcpy(buf, data, len);
+
+	sdio_claim_host(func);
+	ret = sdio_memcpy_toio(func, addr, buf, size);
+	sdio_release_host(func);
+
+	kfree(buf);
+
+	return ret;
+}
+
+/*
+ * Firmware commands can be issued from atomic context, so they are queued.
+ * Sending them ahead of any register access keeps the two in the order the
+ * core issued them; one written after power off wedges the bus.
+ */
+static void rtw89_sdio_send_h2c(struct rtw89_dev *rtwdev)
+{
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+	struct sk_buff_head *queue = &rtwsdio->tx_queue[RTW89_TXCH_CH12];
+	struct sdio_func *func = rtwsdio->func;
+	struct sk_buff *skb;
+	int ret, err;
+	u32 val;
+
+	if (skb_queue_empty_lockless(queue))
+		return;
+
+	sdio_claim_host(func);
+	while ((skb = skb_dequeue(queue))) {
+		ret = read_poll_timeout(sdio_readl, val,
+					!err &&
+					FIELD_GET(B_AX_SDIO_ACH12_AVAL_PG, val) >=
+					RTW89_SDIO_H2C_PAGES,
+					100, 100000, false, func,
+					R_AX_SDIO_TXPG_WP, &err);
+		if (!ret)
+			ret = rtw89_sdio_write_port(rtwdev, RTW89_TXCH_CH12,
+						    skb->data, skb->len);
+		if (ret)
+			rtw89_err(rtwdev,
+				  "failed to send firmware packet of %u bytes: %d\n",
+				  skb->len, ret);
+
+		dev_kfree_skb_any(skb);
+	}
+	sdio_release_host(func);
+}
+
 static u32 rtw89_sdio_read(struct rtw89_dev *rtwdev, u32 addr, int len)
 {
 	struct sdio_func *func = rtw89_sdio_func(rtwdev);
@@ -189,6 +258,7 @@ static u32 rtw89_sdio_read(struct rtw89_dev *rtwdev, u32 addr, int len)
 	int err = 0;
 
 	sdio_claim_host(func);
+	rtw89_sdio_send_h2c(rtwdev);
 	if (addr >= RTW89_SDIO_CMAC_START && addr <= RTW89_SDIO_CMAC_END) {
 		val = rtw89_sdio_read_cmac(func, addr, &err);
 	} else if (rtw89_sdio_is_direct(rtwdev, addr, len)) {
@@ -221,6 +291,7 @@ static void rtw89_sdio_write(struct rtw89_dev *rtwdev, u32 addr, u32 val,
 	int err = 0;
 
 	sdio_claim_host(func);
+	rtw89_sdio_send_h2c(rtwdev);
 	if (rtw89_sdio_is_local(addr))
 		rtw89_sdio_write_bytes(func, addr, (u8 *)&data, len, &err);
 	else if (rtw89_sdio_is_direct(rtwdev, addr, len))
@@ -401,89 +472,233 @@ static void rtw89_sdio_interrupt(struct sdio_func *func)
 	}
 }
 
-static int rtw89_sdio_write_port(struct rtw89_dev *rtwdev, u8 ch_dma,
-				 const void *data, unsigned int len)
+/* The frame still carries its TX descriptor, which this strips. */
+static void rtw89_sdio_tx_done(struct rtw89_dev *rtwdev, struct sk_buff *skb,
+			       int err)
 {
+	struct rtw89_txwd_body *txdesc = (struct rtw89_txwd_body *)skb->data;
+	struct ieee80211_tx_info *info;
+	u32 txdesc_size;
+
+	txdesc_size = rtwdev->chip->txwd_body_size;
+	if (le32_get_bits(txdesc->dword0, RTW89_TXWD_BODY0_WD_INFO_EN))
+		txdesc_size += rtwdev->chip->txwd_info_size;
+
+	skb_pull(skb, txdesc_size);
+
+	if (rtw89_is_tx_rpt_skb(rtwdev, skb)) {
+		if (!err)
+			rtw89_tx_rpt_skb_add(rtwdev, skb);
+		else
+			rtw89_tx_rpt_tx_status(rtwdev, skb,
+					       RTW89_TX_MACID_DROP);
+		return;
+	}
+
+	info = IEEE80211_SKB_CB(skb);
+	ieee80211_tx_info_clear_status(info);
+
+	if (!err) {
+		if (info->flags & IEEE80211_TX_CTL_NO_ACK)
+			info->flags |= IEEE80211_TX_STAT_NOACK_TRANSMITTED;
+		else
+			info->flags |= IEEE80211_TX_STAT_ACK;
+	}
+
+	ieee80211_tx_status_irqsafe(rtwdev->hw, skb);
+}
+
+static bool rtw89_sdio_has_room(struct rtw89_dev *rtwdev, u8 ch_dma,
+				unsigned int len)
+{
+	const struct rtw89_hfc_ch_cfg *ch_cfg = rtwdev->mac.hfc_param.ch_cfg;
 	struct sdio_func *func = rtw89_sdio_func(rtwdev);
-	u32 addr = RTW89_SDIO_TX_BASE |
-		   FIELD_PREP(RTW89_SDIO_TX_CH, ch_dma) |
-		   FIELD_PREP(RTW89_SDIO_TX_LEN, DIV_ROUND_UP(len, 8));
-	unsigned int size;
-	u8 *buf;
-	int ret;
+	u32 need, avail, used;
+	int err_wp, err_use;
 
-	size = sdio_align_size(func, ALIGN(len, 8));
-	buf = kzalloc(size, GFP_KERNEL);
-	if (!buf)
-		return -ENOMEM;
-
-	memcpy(buf, data, len);
+	need = DIV_ROUND_UP(len + RTW89_SDIO_PLE_OVERHEAD,
+			    RTW89_SDIO_PLE_PAGE) * 2;
 
 	sdio_claim_host(func);
-	ret = sdio_memcpy_toio(func, addr, buf, size);
+	avail = sdio_readl(func, R_AX_SDIO_TXPG_WP, &err_wp);
+	used = sdio_readl(func, R_AX_SDIO_TXPG_0 + (ch_dma / 2) * 4, &err_use);
 	sdio_release_host(func);
 
-	kfree(buf);
+	if (err_wp || err_use)
+		return false;
 
-	return ret;
+	avail = FIELD_GET(B_AX_SDIO_WP_AVAL_PG, avail);
+	used = FIELD_GET(B_AX_SDIO_USE_PG, used >> ((ch_dma % 2) * 16));
+
+	if (used < ch_cfg[ch_dma].max && avail >= need)
+		return true;
+
+	/* With nothing in flight there is nothing to wait for. */
+	if (!used)
+		dev_warn_ratelimited(&func->dev,
+				     "no room on idle channel %u: %u pages, %u needed\n",
+				     ch_dma, avail, need);
+
+	return false;
+}
+
+static void rtw89_sdio_tx_work(struct work_struct *work)
+{
+	struct rtw89_sdio *rtwsdio = container_of(work, struct rtw89_sdio,
+						  tx_work.work);
+	struct rtw89_dev *rtwdev = rtwsdio->rtwdev;
+	bool stalled = false;
+	struct sk_buff *skb;
+	int ch, err;
+
+	rtw89_sdio_send_h2c(rtwdev);
+
+	/* The management and high priority channels are numbered highest. */
+	for (ch = RTW89_TXCH_CH12 - 1; ch >= 0; ch--) {
+		while ((skb = skb_dequeue(&rtwsdio->tx_queue[ch]))) {
+			if (!rtw89_sdio_has_room(rtwdev, ch, skb->len)) {
+				skb_queue_head(&rtwsdio->tx_queue[ch], skb);
+				stalled = true;
+				break;
+			}
+
+			err = rtw89_sdio_write_port(rtwdev, ch, skb->data,
+						    skb->len);
+			if (err)
+				rtw89_warn(rtwdev,
+					   "failed to send %u bytes on channel %d: %d\n",
+					   skb->len, ch, err);
+
+			rtw89_sdio_tx_done(rtwdev, skb, err);
+		}
+	}
+
+	if (stalled)
+		queue_delayed_work(rtwsdio->tx_wq, &rtwsdio->tx_work, 1);
+}
+
+static void rtw89_sdio_drop_tx(struct rtw89_dev *rtwdev)
+{
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+	struct sk_buff *skb;
+	int ch;
+
+	cancel_delayed_work_sync(&rtwsdio->tx_work);
+
+	for (ch = 0; ch < RTW89_TXCH_CH12; ch++)
+		while ((skb = skb_dequeue(&rtwsdio->tx_queue[ch])))
+			rtw89_sdio_tx_done(rtwdev, skb, -ENETDOWN);
+}
+
+static int rtw89_sdio_tx_data(struct rtw89_dev *rtwdev,
+			      struct rtw89_core_tx_request *tx_req)
+{
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+	struct rtw89_tx_desc_info *desc_info = &tx_req->desc_info;
+	u32 txdesc_size = rtwdev->chip->txwd_body_size;
+	struct rtw89_tx_skb_data *skb_data;
+	struct sk_buff *skb = tx_req->skb;
+	struct rtw89_txwd_body *txdesc;
+	int ret;
+
+	if (tx_req->tx_type == RTW89_CORE_TX_TYPE_DATA &&
+	    rtw89_sdio_fixed_rate) {
+		desc_info->use_rate = true;
+		desc_info->dis_data_fb = true;
+		desc_info->data_rate = RTW89_HW_RATE_OFDM6;
+		desc_info->data_bw = 0;
+		desc_info->stbc = false;
+		desc_info->ldpc = false;
+	}
+
+	if (desc_info->ch_dma >= RTW89_TXCH_CH12)
+		return -EINVAL;
+
+	if (desc_info->en_wd_info)
+		txdesc_size += rtwdev->chip->txwd_info_size;
+
+	ret = skb_cow_head(skb, txdesc_size);
+	if (ret)
+		return ret;
+
+	txdesc = skb_push(skb, txdesc_size);
+	memset(txdesc, 0, txdesc_size);
+	rtw89_chip_fill_txdesc(rtwdev, desc_info, txdesc);
+
+	le32p_replace_bits(&txdesc->dword0, 1, RTW89_TXWD_BODY0_STF_MODE);
+
+	skb_data = RTW89_TX_SKB_CB(skb);
+	if (desc_info->sn)
+		skb_data->tx_rpt_sn = desc_info->sn;
+	if (desc_info->tx_cnt_lmt)
+		skb_data->tx_pkt_cnt_lmt = desc_info->tx_cnt_lmt;
+
+	skb_queue_tail(&rtwsdio->tx_queue[desc_info->ch_dma], skb);
+
+	return 0;
 }
 
 static int rtw89_sdio_ops_tx_write(struct rtw89_dev *rtwdev,
 				   struct rtw89_core_tx_request *tx_req)
 {
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
 	struct rtw89_tx_desc_info *desc_info = &tx_req->desc_info;
 	u32 txdesc_size = rtwdev->chip->h2c_desc_size;
 	struct sk_buff *skb = tx_req->skb;
 	void *txdesc;
-	int ret;
 
 	if (tx_req->tx_type != RTW89_CORE_TX_TYPE_FWCMD)
-		return -EOPNOTSUPP;
+		return rtw89_sdio_tx_data(rtwdev, tx_req);
 
 	txdesc = skb_push(skb, txdesc_size);
 	memset(txdesc, 0, txdesc_size);
 	rtw89_chip_fill_txdesc_fwcmd(rtwdev, desc_info, txdesc);
 
-	ret = rtw89_sdio_write_port(rtwdev, desc_info->ch_dma, skb->data,
-				    skb->len);
-	if (ret) {
-		rtw89_err(rtwdev, "failed to write %u bytes: %d\n", skb->len,
-			  ret);
-		return ret;
-	}
-
-	dev_kfree_skb_any(skb);
+	skb_queue_tail(&rtwsdio->tx_queue[RTW89_TXCH_CH12], skb);
 
 	return 0;
 }
 
 static void rtw89_sdio_ops_tx_kick_off(struct rtw89_dev *rtwdev, u8 txch)
 {
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+
+	mod_delayed_work(rtwsdio->tx_wq, &rtwsdio->tx_work, 0);
 }
 
 static u32
 rtw89_sdio_ops_check_and_reclaim_tx_resource(struct rtw89_dev *rtwdev, u8 txch)
 {
-	u32 val;
-	int ret;
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+	u32 len = skb_queue_len(&rtwsdio->tx_queue[txch]);
+	u32 max = txch == RTW89_TXCH_CH12 ? RTW89_SDIO_H2C_QUEUE_LEN :
+					    RTW89_SDIO_TX_QUEUE_LEN;
 
-	if (txch != RTW89_TXCH_CH12)
-		return 0;
-
-	ret = read_poll_timeout(rtw89_read32, val,
-				FIELD_GET(B_AX_SDIO_ACH12_AVAL_PG, val) >=
-				RTW89_SDIO_H2C_PAGES,
-				100, 100000, false, rtwdev, R_AX_SDIO_TXPG_WP);
-	if (ret) {
-		rtw89_err(rtwdev, "no room for firmware packet: 0x%08x\n", val);
-		return 0;
-	}
-
-	return FIELD_GET(B_AX_SDIO_ACH12_AVAL_PG, val);
+	return len < max ? max - len : 0;
 }
 
 static void rtw89_sdio_ops_nothing(struct rtw89_dev *rtwdev)
 {
+}
+
+static void rtw89_sdio_ops_flush_queues(struct rtw89_dev *rtwdev, u32 queues,
+					bool drop)
+{
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+
+	if (drop) {
+		rtw89_sdio_drop_tx(rtwdev);
+		return;
+	}
+
+	mod_delayed_work(rtwsdio->tx_wq, &rtwsdio->tx_work, 0);
+	flush_delayed_work(&rtwsdio->tx_work);
+}
+
+static void rtw89_sdio_ops_reset(struct rtw89_dev *rtwdev)
+{
+	rtw89_sdio_drop_tx(rtwdev);
+	rtw89_tx_rpt_skbs_purge(rtwdev);
 }
 
 static int rtw89_sdio_ops_start(struct rtw89_dev *rtwdev)
@@ -530,7 +745,8 @@ static const struct rtw89_hci_ops rtw89_sdio_ops = {
 
 	.start		= rtw89_sdio_ops_start,
 	.stop		= rtw89_sdio_ops_stop,
-	.reset		= rtw89_sdio_ops_nothing,
+	.reset		= rtw89_sdio_ops_reset,
+	.flush_queues	= rtw89_sdio_ops_flush_queues,
 	.pause		= rtw89_sdio_ops_pause,
 	.switch_mode	= rtw89_sdio_ops_switch_mode,
 	.recalc_int_mit	= rtw89_sdio_ops_nothing,
@@ -548,7 +764,7 @@ int rtw89_sdio_probe(struct sdio_func *func,
 {
 	struct rtw89_sdio *rtwsdio;
 	struct rtw89_dev *rtwdev;
-	int ret;
+	int ret, i;
 
 	rtwdev = rtw89_alloc_ieee80211_hw(&func->dev, sizeof(*rtwsdio), info);
 	if (!rtwdev)
@@ -556,15 +772,27 @@ int rtw89_sdio_probe(struct sdio_func *func,
 
 	rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
 	rtwsdio->func = func;
+	rtwsdio->rtwdev = rtwdev;
+
+	for (i = 0; i < RTW89_TXCH_NUM; i++)
+		skb_queue_head_init(&rtwsdio->tx_queue[i]);
+	INIT_DELAYED_WORK(&rtwsdio->tx_work, rtw89_sdio_tx_work);
 
 	rtwdev->hci.ops = &rtw89_sdio_ops;
 	rtwdev->hci.type = RTW89_HCI_TYPE_SDIO;
 	rtwdev->hci.dle_type = RTW89_HCI_DLE_TYPE_SDIO;
+	rtwdev->hci.tx_rpt_enabled = true;
 
 	rtwsdio->rx_buf = kmalloc(RTW89_SDIO_RX_BUF_SIZE, GFP_KERNEL);
 	if (!rtwsdio->rx_buf) {
 		ret = -ENOMEM;
 		goto err_free_hw;
+	}
+
+	rtwsdio->tx_wq = alloc_ordered_workqueue("rtw89_sdio_tx", WQ_HIGHPRI);
+	if (!rtwsdio->tx_wq) {
+		ret = -ENOMEM;
+		goto err_free_buf;
 	}
 
 	sdio_set_drvdata(func, rtwdev);
@@ -580,7 +808,7 @@ int rtw89_sdio_probe(struct sdio_func *func,
 	sdio_release_host(func);
 	if (ret) {
 		rtw89_err(rtwdev, "failed to set up SDIO function: %d\n", ret);
-		goto err_free_buf;
+		goto err_destroy_wq;
 	}
 
 	ret = rtw89_core_init(rtwdev);
@@ -624,6 +852,8 @@ err_disable_func:
 	sdio_claim_host(func);
 	sdio_disable_func(func);
 	sdio_release_host(func);
+err_destroy_wq:
+	destroy_workqueue(rtwsdio->tx_wq);
 err_free_buf:
 	kfree(rtwsdio->rx_buf);
 err_free_hw:
@@ -646,6 +876,9 @@ void rtw89_sdio_remove(struct sdio_func *func)
 	sdio_claim_host(func);
 	sdio_disable_func(func);
 	sdio_release_host(func);
+	cancel_delayed_work_sync(&rtwsdio->tx_work);
+	skb_queue_purge(&rtwsdio->tx_queue[RTW89_TXCH_CH12]);
+	destroy_workqueue(rtwsdio->tx_wq);
 	kfree(rtwsdio->rx_buf);
 	rtw89_free_ieee80211_hw(rtwdev);
 }

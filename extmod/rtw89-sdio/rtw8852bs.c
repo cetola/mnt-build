@@ -130,11 +130,17 @@ static struct sdio_driver rtw89_8852bs_driver = {
 	.remove = rtw89_sdio_remove,
 };
 
+static struct rtw89_chip_ops rtw8852bs_chip_ops;
+
 static int __init rtw8852bs_init(void)
 {
 	struct rtw89_qta_def *qta_def = &rtw8852bs_chip_info.qta_def;
 
 	rtw8852bs_chip_info = rtw8852b_chip_info;
+	rtw8852bs_chip_ops = *rtw8852b_chip_info.ops;
+	rtw8852bs_chip_ops.get_ch_dma[RTW89_HCI_TYPE_SDIO] =
+		rtw89_core_get_ch_dma;
+	rtw8852bs_chip_info.ops = &rtw8852bs_chip_ops;
 	qta_def->hfc_param_ini[RTW89_HCI_DLE_TYPE_SDIO] =
 		rtw8852bs_hfc_param_ini;
 	qta_def->dle_mem[RTW89_HCI_DLE_TYPE_SDIO] = rtw8852bs_dle_mem;
