@@ -7,10 +7,6 @@
 #include "reg.h"
 #include "sdio.h"
 
-/* Temporary: the automatic data rate fails to get frames acknowledged */
-static bool rtw89_sdio_fixed_rate = true;
-module_param_named(fixed_rate, rtw89_sdio_fixed_rate, bool, 0644);
-
 static struct sdio_func *rtw89_sdio_func(struct rtw89_dev *rtwdev)
 {
 	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
@@ -601,8 +597,9 @@ static int rtw89_sdio_tx_data(struct rtw89_dev *rtwdev,
 	struct rtw89_txwd_body *txdesc;
 	int ret;
 
-	if (tx_req->tx_type == RTW89_CORE_TX_TYPE_DATA &&
-	    rtw89_sdio_fixed_rate) {
+	/* The handshake gets no ACK at the rates the firmware picks for it. */
+	if (IEEE80211_SKB_CB(skb)->control.flags &
+	    IEEE80211_TX_CTRL_PORT_CTRL_PROTO) {
 		desc_info->use_rate = true;
 		desc_info->dis_data_fb = true;
 		desc_info->data_rate = RTW89_HW_RATE_OFDM6;
