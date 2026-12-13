@@ -1,0 +1,38 @@
+Subject: [PATCH] wifi: rtw89: 8852bx: read the MAC address of SDIO devices
+
+SDIO devices keep it at offset 0x1a of the bus specific efuse area.
+---
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c
+@@ -258,6 +258,9 @@
+ 	case RTW89_HCI_TYPE_USB:
+ 		ether_addr_copy(efuse->addr, map->u.mac_addr);
+ 		break;
++	case RTW89_HCI_TYPE_SDIO:
++		ether_addr_copy(efuse->addr, map->s.mac_addr);
++		break;
+ 	default:
+ 		return -EOPNOTSUPP;
+ 	}
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852b_common.h
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852b_common.h
+@@ -17,6 +17,11 @@
+ 	CONT_TX
+ };
+ 
++struct rtw8852bx_s_efuse {
++	u8 rsvd[0x1a];
++	u8 mac_addr[ETH_ALEN];
++};
++
+ struct rtw8852bx_u_efuse {
+ 	u8 rsvd[0x88];
+ 	u8 mac_addr[ETH_ALEN];
+@@ -88,6 +93,7 @@
+ 	u8 rsvd14[0xf2];
+ 	union {
+ 		struct rtw8852bx_u_efuse u;
++		struct rtw8852bx_s_efuse s;
+ 		struct rtw8852bx_e_efuse e;
+ 	};
+ } __packed;

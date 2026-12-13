@@ -327,6 +327,8 @@ int rtw89_sdio_probe(struct sdio_func *func,
 	if (ret)
 		goto err_core_deinit;
 
+	rtw89_info(rtwdev, "MAC address %pM\n", rtwdev->efuse.addr);
+
 	sdio_set_drvdata(func, rtwdev);
 
 	return 0;
