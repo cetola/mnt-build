@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="https://github.com/armbian/wifi-rtl8852bs.git"
+REPO="https://github.com/cetola/wifi-rtl8852bs.git"
 COMMIT="c895ffa95355bbe38b5be00ff59314eb1fc69100"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -20,10 +20,9 @@ krel="$(<"$kdir/include/config/kernel.release")"
 
 if [[ ! -d "$src/.git" ]]; then
   git init -q "$src"
-  git -C "$src" remote add origin "$REPO"
 fi
 git -C "$src" cat-file -e "$COMMIT^{commit}" 2>/dev/null ||
-  git -C "$src" fetch -q --depth 1 origin "$COMMIT"
+  git -C "$src" fetch -q --depth 1 "$REPO" "$COMMIT"
 
 rm -rf "$work"
 mkdir -p "$work"
