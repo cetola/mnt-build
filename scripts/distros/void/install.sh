@@ -28,8 +28,6 @@ dracut --force --no-hostonly --kver "$KREL" /boot/initramfs
 mkdir -p /etc/modules-load.d
 echo reform2_lpc > /etc/modules-load.d/reform2_lpc.conf
 
-echo "Setting root password (root)..."
-echo 'root:root' | chpasswd
 echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel
 chmod 0440 /etc/sudoers.d/10-wheel
 

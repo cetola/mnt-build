@@ -28,9 +28,11 @@ sudo bmaptool copy \
 
 ## Logging in
 
-| Image | Users |
-| --- | --- |
-| Arch Linux ARM | `root` and `alarm` |
-| Arch Linux RISC-V, Alpine, Tumbleweed, Void | `root` |
+| Image | User | Password |
+| --- | --- | --- |
+| Arch Linux ARM | `root` | `root` |
+| Arch Linux ARM | `alarm` | `alarm` |
+| Arch Linux RISC-V, Alpine, Tumbleweed | `root` | `root` |
+| Void | `root` | `voidlinux` |
 
-Each password is the same as the username. Change it after the first boot.
+Change the password after the first boot.
