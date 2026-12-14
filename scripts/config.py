@@ -7,9 +7,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-DEFAULT_KERNEL_VERSION = '7.3.9'
+DEFAULT_KERNEL_VERSION = '7.4-rc7'
 DEFAULT_LOCALVERSION_NAME = 'reform'
-DEFAULT_LOCALVERSION_REV = 2
+DEFAULT_LOCALVERSION_REV = 1
 DEFAULT_CROSS_COMPILE = "aarch64-linux-gnu-"
 CROSS_COMPILE_BY_ARCH = {
     "arm64": "aarch64-linux-gnu-",
