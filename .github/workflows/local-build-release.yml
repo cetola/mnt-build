@@ -45,9 +45,13 @@ jobs:
 
       - name: Set permissions and build Docker container
         run: |
+          # bsdtar, for build-container.sh --with-*-libs
+          sudo apt-get update
+          sudo apt-get install -y libarchive-tools
+
           cd scripts
           chmod +x build-container.sh run-container.sh
-          ./build-container.sh
+          ./build-container.sh ${{ steps.build_config.outputs.arch == 'arm64' && '--with-arm-libs' || '' }}
 
       - name: Run build-auto.py inside container
         id: run_build
