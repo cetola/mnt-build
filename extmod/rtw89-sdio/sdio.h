@@ -69,6 +69,7 @@ struct rtw89_sdio {
 	struct rtw89_dev *rtwdev;
 	struct sdio_func *func;
 	u8 *rx_buf;
+	bool intr_enabled; /* protected by the SDIO host claim */
 	struct workqueue_struct *tx_wq;
 	struct delayed_work tx_work;
 	struct sk_buff_head tx_queue[RTW89_TXCH_NUM];

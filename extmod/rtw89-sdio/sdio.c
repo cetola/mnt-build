@@ -347,17 +347,23 @@ static int rtw89_sdio_ops_mac_pre_init(struct rtw89_dev *rtwdev)
 	return 0;
 }
 
-static int rtw89_sdio_ops_mac_pre_deinit(struct rtw89_dev *rtwdev)
-{
-	rtw89_write32(rtwdev, R_AX_SDIO_HIMR, 0);
-
-	return 0;
-}
-
 static void rtw89_sdio_set_intr(struct rtw89_dev *rtwdev, bool enable)
 {
+	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+
+	/* The IRQ handler runs with the host claimed. */
+	sdio_claim_host(rtwsdio->func);
+	rtwsdio->intr_enabled = enable;
 	rtw89_write32(rtwdev, R_AX_SDIO_HIMR,
 		      enable ? B_AX_SDIO_RX_REQUEST_INT_EN : 0);
+	sdio_release_host(rtwsdio->func);
+}
+
+static int rtw89_sdio_ops_mac_pre_deinit(struct rtw89_dev *rtwdev)
+{
+	rtw89_sdio_set_intr(rtwdev, false);
+
+	return 0;
 }
 
 static int rtw89_sdio_ops_mac_post_init(struct rtw89_dev *rtwdev)
@@ -432,6 +438,13 @@ static void rtw89_sdio_interrupt(struct sdio_func *func)
 	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
 	u32 len, total = 0;
 	int err = 0;
+
+	/*
+	 * A card interrupt can be delivered after the MAC is powered off.
+	 * Reading the RX length then stalls the card until it is reset.
+	 */
+	if (!rtwsdio->intr_enabled)
+		return;
 
 	while (total < RTW89_SDIO_RX_BUF_SIZE) {
 		len = sdio_readl(func, R_AX_SDIO_RX_REQ_LEN, &err);
@@ -705,7 +718,7 @@ static int rtw89_sdio_ops_start(struct rtw89_dev *rtwdev)
 
 static void rtw89_sdio_ops_stop(struct rtw89_dev *rtwdev)
 {
-	rtw89_write32(rtwdev, R_AX_SDIO_HIMR, 0);
+	rtw89_sdio_set_intr(rtwdev, false);
 }
 
 static void rtw89_sdio_ops_pause(struct rtw89_dev *rtwdev, bool pause)
