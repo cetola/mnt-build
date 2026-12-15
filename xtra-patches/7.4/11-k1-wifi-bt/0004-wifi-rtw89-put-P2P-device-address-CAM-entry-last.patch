@@ -1,0 +1,109 @@
+From 321be72b61ee5f040a05768ff09ed54b7181c8d0 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 14 Dec 2026 23:47:10 +0000
+Subject: [PATCH] wifi: rtw89: put P2P-device address CAM entry last
+
+Not for upstream yet: only tested with out-of-tree SDIO support.
+
+The P2P-device interface has the station's MAC address. If its address
+CAM entry, which has no keys, comes first, received frames are not
+decrypted in hardware. Allocate it from the end of the table.
+
+Fixes: 69628cef92cf ("wifi: rtw89: add p2p device declaration")
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/net/wireless/realtek/rtw89/cam.c  | 21 +++++++++++++++------
+ drivers/net/wireless/realtek/rtw89/cam.h  |  3 ++-
+ drivers/net/wireless/realtek/rtw89/core.c |  3 ++-
+ 3 files changed, 19 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/cam.c b/drivers/net/wireless/realtek/rtw89/cam.c
+index 22f21a0..2f6939a 100644
+--- a/drivers/net/wireless/realtek/rtw89/cam.c
++++ b/drivers/net/wireless/realtek/rtw89/cam.c
+@@ -609,15 +609,21 @@ void rtw89_cam_reset_keys(struct rtw89_dev *rtwdev)
+ }
+ 
+ static int rtw89_cam_get_avail_addr_cam(struct rtw89_dev *rtwdev,
+-					u8 *addr_cam_idx)
++					u8 *addr_cam_idx, bool from_end)
+ {
+ 	const struct rtw89_chip_info *chip = rtwdev->chip;
+ 	struct rtw89_cam_info *cam_info = &rtwdev->cam_info;
+ 	u8 addr_cam_num = chip->acam_num;
+ 	u8 idx;
+ 
+-	idx = find_first_zero_bit(cam_info->addr_cam_map, addr_cam_num);
+-	if (idx >= addr_cam_num)
++	if (from_end) {
++		for (idx = addr_cam_num - 1; idx; idx--)
++			if (!test_bit(idx, cam_info->addr_cam_map))
++				break;
++	} else {
++		idx = find_first_zero_bit(cam_info->addr_cam_map, addr_cam_num);
++	}
++	if (idx >= addr_cam_num || test_bit(idx, cam_info->addr_cam_map))
+ 		return -EBUSY;
+ 
+ 	set_bit(idx, cam_info->addr_cam_map);
+@@ -643,7 +649,8 @@ static u8 rtw89_get_addr_cam_entry_size(struct rtw89_dev *rtwdev)
+ 
+ int rtw89_cam_init_addr_cam(struct rtw89_dev *rtwdev,
+ 			    struct rtw89_addr_cam_entry *addr_cam,
+-			    const struct rtw89_bssid_cam_entry *bssid_cam)
++			    const struct rtw89_bssid_cam_entry *bssid_cam,
++			    bool from_end)
+ {
+ 	u8 addr_cam_idx;
+ 	int i;
+@@ -655,7 +662,7 @@ int rtw89_cam_init_addr_cam(struct rtw89_dev *rtwdev,
+ 		return 0;
+ 	}
+ 
+-	ret = rtw89_cam_get_avail_addr_cam(rtwdev, &addr_cam_idx);
++	ret = rtw89_cam_get_avail_addr_cam(rtwdev, &addr_cam_idx, from_end);
+ 	if (ret) {
+ 		rtw89_err(rtwdev, "failed to get available addr cam\n");
+ 		return ret;
+@@ -749,7 +756,9 @@ int rtw89_cam_init(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link)
+ 		return ret;
+ 	}
+ 
+-	ret = rtw89_cam_init_addr_cam(rtwdev, addr_cam, bssid_cam);
++	ret = rtw89_cam_init_addr_cam(rtwdev, addr_cam, bssid_cam,
++				      rtwvif_link_to_vif(rtwvif_link)->type ==
++				      NL80211_IFTYPE_P2P_DEVICE);
+ 	if (ret) {
+ 		rtw89_err(rtwdev, "failed to init addr cam\n");
+ 		return ret;
+diff --git a/drivers/net/wireless/realtek/rtw89/cam.h b/drivers/net/wireless/realtek/rtw89/cam.h
+index 22868f2..e6e0540 100644
+--- a/drivers/net/wireless/realtek/rtw89/cam.h
++++ b/drivers/net/wireless/realtek/rtw89/cam.h
+@@ -431,7 +431,8 @@ int rtw89_cam_init(struct rtw89_dev *rtwdev, struct rtw89_vif_link *vif);
+ void rtw89_cam_deinit(struct rtw89_dev *rtwdev, struct rtw89_vif_link *vif);
+ int rtw89_cam_init_addr_cam(struct rtw89_dev *rtwdev,
+ 			    struct rtw89_addr_cam_entry *addr_cam,
+-			    const struct rtw89_bssid_cam_entry *bssid_cam);
++			    const struct rtw89_bssid_cam_entry *bssid_cam,
++			    bool from_end);
+ void rtw89_cam_deinit_addr_cam(struct rtw89_dev *rtwdev,
+ 			       struct rtw89_addr_cam_entry *addr_cam);
+ int rtw89_cam_init_bssid_cam(struct rtw89_dev *rtwdev,
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 5220f74..c04a62a 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -5905,7 +5905,8 @@ int rtw89_core_sta_link_assoc(struct rtw89_dev *rtwdev,
+ 			rcu_read_unlock();
+ 		}
+ 
+-		ret = rtw89_cam_init_addr_cam(rtwdev, &rtwsta_link->addr_cam, bssid_cam);
++		ret = rtw89_cam_init_addr_cam(rtwdev, &rtwsta_link->addr_cam, bssid_cam,
++					      false);
+ 		if (ret) {
+ 			rtw89_warn(rtwdev, "failed to send h2c init addr cam\n");
+ 			return ret;
+-- 
+2.43.0
+
