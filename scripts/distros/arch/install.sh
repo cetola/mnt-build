@@ -193,24 +193,62 @@ build_and_install_aur_package() {
   $PACMAN -U --noconfirm "${built_packages[@]}"
 }
 
-echo "Building and installing AUR package linux-mnt-reform-bin..."
-build_and_install_aur_package "linux-mnt-reform-bin"
+if [[ -f /tmp/mnt-kernel.env ]]; then
+  . /tmp/mnt-kernel.env
+  : "${KREL:?}" "${MNT_ARGS:?}"
 
-if [[ -f "/tmp/linux-mnt-reform-bin-aur/extlinux.conf.example" ]]; then
-  install -Dm644 \
-    "/tmp/linux-mnt-reform-bin-aur/extlinux.conf.example" \
-    "$KERNEL_EXTLINUX_EXAMPLE_TMP"
+  [[ -f "/usr/lib/modules/$KREL/modules.order" ]] || { echo "kernel modules for $KREL missing" >&2; exit 1; }
+  echo "Running depmod for $KREL..."
+  depmod -a "$KREL"
+
+  echo "Building initramfs for $KREL..."
+  dracut --force --no-hostonly --kver "$KREL" /boot/initramfs
+  [[ -s /boot/initramfs ]] || { echo "dracut produced no initramfs" >&2; exit 1; }
+
+  mkdir -p /etc/modules-load.d
+  echo reform2_lpc > /etc/modules-load.d/reform2_lpc.conf
+
+  cat > "$KERNEL_EXTLINUX_EXAMPLE_TMP" <<CONF
+default mnt
+prompt 1
+timeout 30
+menu title MNT Reform
+
+label mnt
+  menu label Arch Linux ARM mnt-linux $KREL
+  linux /Image
+  initrd /initramfs
+  fdt /mnt-reform.dtb
+  append root=LABEL=ROOT rootwait $MNT_ARGS
+CONF
+
+  echo "Building and installing AUR package reform-tools..."
+  build_and_install_aur_package "reform-tools"
+
+  sed -i '/^blacklist ath10k_sdio$/d' /usr/lib/modprobe.d/reform.conf
+  rm -f /tmp/mnt-kernel.env
+
+  echo "Kernel and lpc installed from the tarballs, reform-tools from the AUR."
+else
+  echo "Building and installing AUR package linux-mnt-reform-bin..."
+  build_and_install_aur_package "linux-mnt-reform-bin"
+
+  if [[ -f "/tmp/linux-mnt-reform-bin-aur/extlinux.conf.example" ]]; then
+    install -Dm644 \
+      "/tmp/linux-mnt-reform-bin-aur/extlinux.conf.example" \
+      "$KERNEL_EXTLINUX_EXAMPLE_TMP"
+  fi
+
+  echo "Building and installing AUR package reform-tools..."
+  build_and_install_aur_package "reform-tools"
+
+  sed -i '/^blacklist ath10k_sdio$/d' /usr/lib/modprobe.d/reform.conf
+
+  echo "Building and installing AUR package mnt-reform-lpc-dkms..."
+  build_and_install_aur_package "mnt-reform-lpc-dkms"
+
+  echo "Kernel, lpc, and reform-tools AUR packages installed successfully!"
 fi
-
-echo "Building and installing AUR package reform-tools..."
-build_and_install_aur_package "reform-tools"
-
-sed -i '/^blacklist ath10k_sdio$/d' /usr/lib/modprobe.d/reform.conf
-
-echo "Building and installing AUR package mnt-reform-lpc-dkms..."
-build_and_install_aur_package "mnt-reform-lpc-dkms"
-
-echo "Kernel, lpc, and reform-tools AUR packages installed successfully!"
 
 # The base rootfs enables systemd-networkd and systemd-resolved.
 # Use NetworkManager instead.
@@ -246,9 +284,13 @@ configure_network_services() {
 configure_network_services
 
 echo "Recording installed kernel release..."
-find /usr/lib/modules -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
-  | sort -V \
-  | tail -n 1 > /tmp/linux-mnt-reform-bin.version
+if [[ -n "${KREL:-}" ]]; then
+  echo "$KREL" > /tmp/linux-mnt-reform-bin.version
+else
+  find /usr/lib/modules -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
+    | sort -V \
+    | tail -n 1 > /tmp/linux-mnt-reform-bin.version
+fi
 
 echo "Cleaning pacman package cache to reduce image size..."
 rm -rf /var/cache/pacman/pkg/* || true

@@ -122,9 +122,10 @@ Options:
   --distro <name>           Root filesystem distro. One of the directories under
                             scripts/distros/ (default: arch, or archriscv for
                             riscv64 sysimages).
-  --kernel-tarball <path>   Kernel tarball from "mnt-build build" to install,
-                            for distros that need one (alpine,
-                            tumbleweed, void).
+  --kernel-tarball <path>   Kernel tarball from "mnt-build build" to install.
+                            Required by alpine, tumbleweed and void. arch and
+                            archriscv install the kernel from the AUR without
+                            it, and from the tarball with it.
   --bootloader-artifact <path>
                             Use this bootloader file (e.g. from "mnt-build uboot"
                             in the build container) instead of building or
@@ -167,7 +168,7 @@ load_distro() {
     [[ -n "$KERNEL_TARBALL" ]] || die "Distro $DISTRO installs the kernel from a tarball: pass --kernel-tarball"
     [[ -f "$KERNEL_TARBALL" ]] || die "Kernel tarball not found: $KERNEL_TARBALL"
   elif [[ -n "$KERNEL_TARBALL" ]]; then
-    die "--kernel-tarball is only used by distros that install the kernel from a tarball"
+    [[ -f "$KERNEL_TARBALL" ]] || die "Kernel tarball not found: $KERNEL_TARBALL"
   fi
 }
 

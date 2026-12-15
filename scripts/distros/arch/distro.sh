@@ -7,13 +7,22 @@
 #
 # The chroot installer must leave /boot populated and write the kernel release
 # to /tmp/linux-mnt-reform-bin.version in the rootfs.
+#
+# The kernel comes from the AUR packages. With --kernel-tarball it comes from
+# that tarball and its reform2_lpc tarball instead (a custom build), and the
+# chroot installer builds the initramfs itself.
 
 DISTRO_LABEL="Arch Linux ARM"
 DISTRO_IMAGE_PREFIX="arch"
 DISTRO_ROOTFS_URL="http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
 DISTRO_ROOTFS_FILE="archlinuxarm.tar.gz"
 DISTRO_CHROOT_INSTALLER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install.sh"
-DISTRO_SUMMARY_NOTE="Kernel and lpc installed from AUR packages"
+if [[ -n "$KERNEL_TARBALL" ]]; then
+  DISTRO_USES_DRACUT=true
+  DISTRO_SUMMARY_NOTE="Kernel and lpc installed from the mnt-build tarballs"
+else
+  DISTRO_SUMMARY_NOTE="Kernel and lpc installed from AUR packages"
+fi
 
 distro_prepare_rootfs() {
   local mirrorlist="$ROOT_MNT/etc/pacman.d/mirrorlist"
@@ -47,3 +56,8 @@ distro_find_extlinux_example() {
     fi
   done
 }
+
+if [[ -n "$KERNEL_TARBALL" ]]; then
+  # shellcheck source=../kernel-tarball.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/../kernel-tarball.sh"
+fi

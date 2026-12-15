@@ -4,7 +4,7 @@ set -euo pipefail
 
 # shellcheck source=/dev/null
 . /tmp/mnt-kernel.env
-: "${DTB_STEM:?}"
+: "${DTB_STEM:?}" "${KERNEL_FROM_TARBALL:?}"
 
 PACMAN=(pacman --disable-sandbox)
 EXTLINUX_EXAMPLE="/tmp/linux-mnt-reform-bin.extlinux.conf.example"
@@ -30,32 +30,53 @@ pacman-key --populate archlinux
 "${PACMAN[@]}" -Syy --noconfirm
 echo "Upgrading base system..."
 pacman_retry "${PACMAN[@]}" -Syu --noconfirm
-echo "Installing essential packages..."
-pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base base-devel git cpio dracut networkmanager sudo openssh
+if [[ "$KERNEL_FROM_TARBALL" == 1 ]]; then
+  : "${KREL:?}" "${DTB:?}"
+  echo "Installing essential packages..."
+  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base dracut networkmanager sudo openssh
 
-KERNEL_PKG="linux-mnt-reform-rc-bin"
-AUR_DIR="/tmp/$KERNEL_PKG-aur"
+  [[ -f "/usr/lib/modules/$KREL/modules.order" ]] || { echo "kernel modules for $KREL missing" >&2; exit 1; }
+  echo "Running depmod for $KREL..."
+  depmod -a "$KREL"
 
-echo "Building AUR package $KERNEL_PKG..."
-git clone --depth 1 "https://aur.archlinux.org/$KERNEL_PKG.git" "$AUR_DIR"
-chown -R nobody:nobody "$AUR_DIR"
-# makepkg refuses to run as root.
-(cd "$AUR_DIR" && runuser -u nobody -- makepkg --noconfirm)
-package="$(cd "$AUR_DIR" && runuser -u nobody -- makepkg --packagelist | grep -v -- '-headers-')"
-# The package's pacman hook builds /boot/initramfs-linux-rc.
-"${PACMAN[@]}" -U --noconfirm "$package"
-rm -rf "$AUR_DIR"
+  echo "Building initramfs for $KREL..."
+  dracut --force --no-hostonly --kver "$KREL" "/boot/initramfs-$KREL.img"
+  [[ -s "/boot/initramfs-$KREL.img" ]] || { echo "dracut produced no initramfs" >&2; exit 1; }
+  KERNEL_IMAGE="/Image-$KREL"
+  KERNEL_INITRD="/initramfs-$KREL.img"
+  KERNEL_FDT="/dtbs/$DTB"
+else
+  echo "Installing essential packages..."
+  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base base-devel git cpio dracut networkmanager sudo openssh
 
-KREL="$(pacman -Qlq "$KERNEL_PKG" | sed -n 's|^/usr/lib/modules/\([^/]*\)/modules\.order$|\1|p')"
-[[ -n "$KREL" ]] || { echo "$KERNEL_PKG installed no kernel modules" >&2; exit 1; }
-[[ -s /boot/initramfs-linux-rc ]] || { echo "the $KERNEL_PKG hook produced no initramfs" >&2; exit 1; }
+  KERNEL_PKG="linux-mnt-reform-rc-bin"
+  AUR_DIR="/tmp/$KERNEL_PKG-aur"
 
-# The package links the DTB by the model of the machine it runs on, which here
-# is the build host. Make the same links for the target board.
-dtb="$DTB_STEM-$KREL.dtb"
-[[ -f "/boot/dtbs/$dtb" ]] || { echo "$KERNEL_PKG has no $dtb" >&2; exit 1; }
-ln -sfn "dtbs/$dtb" "/boot/mnt-reform-rc-$KREL.dtb"
-ln -sfn "mnt-reform-rc-$KREL.dtb" /boot/mnt-reform-rc.dtb
+  echo "Building AUR package $KERNEL_PKG..."
+  git clone --depth 1 "https://aur.archlinux.org/$KERNEL_PKG.git" "$AUR_DIR"
+  chown -R nobody:nobody "$AUR_DIR"
+  # makepkg refuses to run as root.
+  (cd "$AUR_DIR" && runuser -u nobody -- makepkg --noconfirm)
+  package="$(cd "$AUR_DIR" && runuser -u nobody -- makepkg --packagelist | grep -v -- '-headers-')"
+  # The package's pacman hook builds /boot/initramfs-linux-rc.
+  "${PACMAN[@]}" -U --noconfirm "$package"
+  rm -rf "$AUR_DIR"
+
+  KREL="$(pacman -Qlq "$KERNEL_PKG" | sed -n 's|^/usr/lib/modules/\([^/]*\)/modules\.order$|\1|p')"
+  [[ -n "$KREL" ]] || { echo "$KERNEL_PKG installed no kernel modules" >&2; exit 1; }
+  [[ -s /boot/initramfs-linux-rc ]] || { echo "the $KERNEL_PKG hook produced no initramfs" >&2; exit 1; }
+
+  # The package links the DTB by the model of the machine it runs on, which here
+  # is the build host. Make the same links for the target board.
+  dtb="$DTB_STEM-$KREL.dtb"
+  [[ -f "/boot/dtbs/$dtb" ]] || { echo "$KERNEL_PKG has no $dtb" >&2; exit 1; }
+  ln -sfn "dtbs/$dtb" "/boot/mnt-reform-rc-$KREL.dtb"
+  ln -sfn "mnt-reform-rc-$KREL.dtb" /boot/mnt-reform-rc.dtb
+
+  KERNEL_IMAGE="/Image-linux-mnt-reform-rc"
+  KERNEL_INITRD="/initramfs-linux-rc"
+  KERNEL_FDT="/mnt-reform-rc.dtb"
+fi
 
 echo "Setting root password (root)..."
 echo 'root:root' | chpasswd
@@ -78,9 +99,9 @@ MENU TITLE MNT Reform
 
 LABEL mnt
   MENU LABEL mnt-linux $KREL
-  KERNEL /Image-linux-mnt-reform-rc
-  INITRD /initramfs-linux-rc
-  FDT /mnt-reform-rc.dtb
+  KERNEL $KERNEL_IMAGE
+  INITRD $KERNEL_INITRD
+  FDT $KERNEL_FDT
   APPEND root=LABEL=ROOT rootwait $BOOTARGS
 EOF
 
