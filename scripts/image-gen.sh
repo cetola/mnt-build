@@ -778,7 +778,9 @@ fix_file_ownership() {
   get_target_ownership
   
   chown "$TARGET_UID:$TARGET_GID" "$IMAGE"
-  chown -R "$TARGET_UID:$TARGET_GID" "$WORK_DIR"
+  # Skip the mount points. A mount left there may lead back to the host.
+  find "$WORK_DIR" -path "$MOUNT_DIR" -prune -o \
+    -exec chown -h "$TARGET_UID:$TARGET_GID" {} +
   chown "$TARGET_UID:$TARGET_GID" "$LOGFILE"
   
   chmod 644 "$IMAGE"
