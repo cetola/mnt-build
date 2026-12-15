@@ -16,6 +16,7 @@ on:
           - pocket-reform-system-rk3588s
           - pocket-reform-system-imx8mp
           - reform-system-imx8mp
+          - pocket-reform-system-spacemitk1
       os:
         description: Root filesystem
         required: true
@@ -139,6 +140,12 @@ jobs:
           losetup --version || true
           mkfs.ext4 -V || true
 
+      - name: Set up QEMU for the riscv64 chroot
+        if: ${{ endsWith(inputs.sysimage, '-spacemitk1') }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y qemu-user-static binfmt-support
+
       - name: Preflight sysimage config resolution
         run: |
           set -euo pipefail
@@ -196,25 +203,44 @@ jobs:
             echo "- zero_fill_max_mb: \`$ZERO_FILL_MAX_MB\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # K1 is riscv64, where Arch is the archriscv distro. Both Arch distros
+      # take the kernel from the AUR. The others install a release tarball.
+      - name: Resolve architecture and distro
+        env:
+          SYSIMAGE: ${{ inputs.sysimage }}
+          OS_INPUT: ${{ inputs.os }}
+        run: |
+          set -euo pipefail
+          arch=aarch64
+          os="$OS_INPUT"
+          if [[ "$SYSIMAGE" == *-spacemitk1 ]]; then
+            arch=riscv64
+            case "$os" in
+              arch) os=archriscv ;;
+              void) echo "::error::Void has no riscv64 image"; exit 1 ;;
+            esac
+          fi
+          echo "IMAGE_ARCH=$arch" >> "$GITHUB_ENV"
+          echo "IMAGE_OS=$os" >> "$GITHUB_ENV"
+
       - name: Download kernel tarballs
-        if: ${{ inputs.os != 'arch' }}
+        if: ${{ env.IMAGE_OS != 'arch' && env.IMAGE_OS != 'archriscv' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.kernel_release_tag }}
         run: |
           set -euo pipefail
           if [[ -z "$RELEASE_TAG" ]]; then
-            RELEASE_TAG="$(PYTHONPATH=scripts python3 -c 'from config import DEFAULT_KERNEL_VERSION as v, DEFAULT_LOCALVERSION_REV as r; print(f"{v}.reform{r}-aarch64")')"
+            # An rc is released under a pre- tag.
+            RELEASE_TAG="$(PYTHONPATH=scripts python3 -c 'from config import DEFAULT_KERNEL_VERSION as v, DEFAULT_LOCALVERSION_REV as r; print(("pre-" if "-rc" in v else "") + f"{v}.reform{r}")')-$IMAGE_ARCH"
           fi
           echo "Taking the kernel from release $RELEASE_TAG"
           echo "- kernel release: \`$RELEASE_TAG\`" >> "$GITHUB_STEP_SUMMARY"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir kernel-release \
-            --pattern 'kernel-*-aarch64.tar.gz' --pattern 'reform2_lpc-*-aarch64.tar.gz'
+            --pattern "kernel-*-$IMAGE_ARCH.tar.gz" --pattern "reform2_lpc-*-$IMAGE_ARCH.tar.gz"
           ls -lh kernel-release
 
       - name: Run image-gen.sh on runner (as root)
-        env:
-          IMAGE_OS: ${{ inputs.os }}
         run: |
           set -euo pipefail
           chmod +x ./scripts/image-gen.sh
@@ -228,7 +254,7 @@ jobs:
           echo "Using ZERO_FILL_MAX_MB=${ZERO_FILL_MAX_MB}"
           export UBOOT_SHA ZERO_FILL_MAX_MB
           DISTRO_ARGS=(--distro "$IMAGE_OS")
-          if [[ "$IMAGE_OS" != arch ]]; then
+          if [[ "$IMAGE_OS" != arch && "$IMAGE_OS" != archriscv ]]; then
             DISTRO_ARGS+=(--kernel-tarball "$(echo kernel-release/kernel-*.tar.gz)")
           fi
           sudo --preserve-env=UBOOT_SHA,ZERO_FILL_MAX_MB \
@@ -237,7 +263,6 @@ jobs:
 
       - name: Package outputs (zstd, bmap, logs, sha256)
         env:
-          IMAGE_OS: ${{ inputs.os }}
           SYSIMAGE: ${{ inputs.sysimage }}
           BOOTLOADER: ${{ inputs.bootloader }}
           UBOOT_SHA: ${{ inputs.uboot_sha }}

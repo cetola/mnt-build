@@ -25,7 +25,7 @@ The SoMs can go in other MNT laptops too. The build needs a sysimage for each pa
 | `--distro` | Architectures | Kernel comes from |
 | --- | --- | --- |
 | `arch` (default for arm64) | arm64 | AUR packages |
-| `archriscv` (default for RISC-V) | RISC-V | `--kernel-tarball` |
+| `archriscv` (default for RISC-V) | RISC-V | AUR `linux-mnt-reform-rc-bin` |
 | `alpine` | arm64, RISC-V | `--kernel-tarball` |
 | `tumbleweed` | arm64, RISC-V | `--kernel-tarball` |
 | `void` | arm64 | `--kernel-tarball` |
