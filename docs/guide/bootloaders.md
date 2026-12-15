@@ -33,7 +33,7 @@ If you only need bootloader artifacts (without generating a full OS image), use 
 sudo dd if=path/to/<flash.bin> of=/dev/sdX conv=notrunc bs=512 seek=<seek> skip=<skip>
 ```
 
-To work on something headed upstream, the K1 can also be built from mainline U-Boot with the patches in `xtra-patches/u-boot/u-boot/`. Use `--mode mainline` here, or `--bootloader uboot-mainline` with `image-gen.sh`. Add `--ref <ref>` to `build-fsbl.sh` to try them on a newer U-Boot.
+The K1 board support is in MNT's U-Boot, so the default prebuilt and `--mode source` builds need no patches. `--mode mainline` (`--bootloader uboot-mainline` with `image-gen.sh`) builds upstream U-Boot instead and applies the patches in `xtra-patches/u-boot/u-boot/`. That directory is empty. Without K1 board patches in it, the build stops with a missing defconfig. Add `--ref <ref>` to `build-fsbl.sh` to build a newer U-Boot.
 
 ```bash
 ./scripts/build-fsbl.sh --sysimage pocket-reform-system-spacemitk1 --mode mainline
