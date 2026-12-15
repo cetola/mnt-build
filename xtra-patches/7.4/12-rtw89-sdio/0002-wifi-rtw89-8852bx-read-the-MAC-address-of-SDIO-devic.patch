@@ -1,0 +1,73 @@
+From a76f6f0803706a970dc7a4f2e9bf0d7da36efd84 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 14 Dec 2026 22:40:23 -0800
+Subject: [PATCH 2/7] wifi: rtw89: 8852bx: read the MAC address of SDIO devices
+
+__rtw8852bx_read_efuse() returns -EOPNOTSUPP for SDIO devices, because
+the switch on the bus type has no case for them. On the RTL8852BS the
+address is at offset 0x1a of the bus specific part of the efuse map.
+
+Add that layout and copy the address from it. Print the address at
+probe.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/net/wireless/realtek/rtw89/rtw8852b_common.c | 3 +++
+ drivers/net/wireless/realtek/rtw89/rtw8852b_common.h | 6 ++++++
+ drivers/net/wireless/realtek/rtw89/sdio.c            | 2 ++
+ 3 files changed, 11 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c b/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c
+index 7c68260..5460fe1 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c
+@@ -258,6 +258,9 @@ static int __rtw8852bx_read_efuse(struct rtw89_dev *rtwdev, u8 *log_map,
+ 	case RTW89_HCI_TYPE_USB:
+ 		ether_addr_copy(efuse->addr, map->u.mac_addr);
+ 		break;
++	case RTW89_HCI_TYPE_SDIO:
++		ether_addr_copy(efuse->addr, map->s.mac_addr);
++		break;
+ 	default:
+ 		return -EOPNOTSUPP;
+ 	}
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852b_common.h b/drivers/net/wireless/realtek/rtw89/rtw8852b_common.h
+index 3dce542..9103c2f 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852b_common.h
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852b_common.h
+@@ -17,6 +17,11 @@ enum rtw8852bx_pmac_mode {
+ 	CONT_TX
+ };
+ 
++struct rtw8852bx_s_efuse {
++	u8 rsvd[0x1a];
++	u8 mac_addr[ETH_ALEN];
++};
++
+ struct rtw8852bx_u_efuse {
+ 	u8 rsvd[0x88];
+ 	u8 mac_addr[ETH_ALEN];
+@@ -88,6 +93,7 @@ struct rtw8852bx_efuse {
+ 	u8 rsvd14[0xf2];
+ 	union {
+ 		struct rtw8852bx_u_efuse u;
++		struct rtw8852bx_s_efuse s;
+ 		struct rtw8852bx_e_efuse e;
+ 	};
+ } __packed;
+diff --git a/drivers/net/wireless/realtek/rtw89/sdio.c b/drivers/net/wireless/realtek/rtw89/sdio.c
+index 894592e..deef3e3 100644
+--- a/drivers/net/wireless/realtek/rtw89/sdio.c
++++ b/drivers/net/wireless/realtek/rtw89/sdio.c
+@@ -327,6 +327,8 @@ int rtw89_sdio_probe(struct sdio_func *func,
+ 	if (ret)
+ 		goto err_core_deinit;
+ 
++	rtw89_info(rtwdev, "MAC address %pM\n", rtwdev->efuse.addr);
++
+ 	sdio_set_drvdata(func, rtwdev);
+ 
+ 	return 0;
+-- 
+2.43.0
+

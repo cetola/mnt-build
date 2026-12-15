@@ -1,0 +1,51 @@
+From 7e686feab67022f04bdd9c2842504e388d24a6b1 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 14 Dec 2026 22:40:23 -0800
+Subject: [PATCH 7/7] wifi: rtw89: 8852bx: keep the primary frequency of
+ received frames
+
+A scan while connected on a 40 MHz channel stalls unicast receive. The
+PPDU report of frames received between scan hops holds the center
+frequency of the operating channel, but mac80211 matches stations by
+the primary channel, so it finds no station for them.
+
+Report the primary channel for those frames. Seen on the RTL8852BS over
+SDIO. Not checked on PCIe or USB devices.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/net/wireless/realtek/rtw89/rtw8852b_common.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c b/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c
+index 5460fe1..c877a12 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852b_common.c
+@@ -1955,6 +1955,8 @@ static void rtw8852bx_fill_freq_with_ppdu(struct rtw89_dev *rtwdev,
+ 					  struct rtw89_rx_phy_ppdu *phy_ppdu,
+ 					  struct ieee80211_rx_status *status)
+ {
++	const struct cfg80211_chan_def *op =
++		rtw89_chandef_get(rtwdev, RTW89_CHANCTX_0);
+ 	u16 chan = phy_ppdu->chan_idx;
+ 	enum nl80211_band band;
+ 	u8 ch;
+@@ -1965,6 +1967,15 @@ static void rtw8852bx_fill_freq_with_ppdu(struct rtw89_dev *rtwdev,
+ 	rtw89_decode_chan_idx(rtwdev, chan, &ch, &band);
+ 	status->freq = ieee80211_channel_to_frequency(ch, band);
+ 	status->band = band;
++
++	/*
++	 * Between scan hops the report holds the center of the operating
++	 * channel, but mac80211 matches stations by the primary channel.
++	 */
++	if (status->freq == op->center_freq1) {
++		status->freq = op->chan->center_freq;
++		status->band = op->chan->band;
++	}
+ }
+ 
+ static void __rtw8852bx_query_ppdu(struct rtw89_dev *rtwdev,
+-- 
+2.43.0
+

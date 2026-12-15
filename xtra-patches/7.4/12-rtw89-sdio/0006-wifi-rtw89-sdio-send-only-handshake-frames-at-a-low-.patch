@@ -1,0 +1,45 @@
+From 7a36267d53dc7aac06623fd9501141aa4d775bcc Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 14 Dec 2026 22:40:23 -0800
+Subject: [PATCH 6/7] wifi: rtw89: sdio: send only handshake frames at a low
+ rate
+
+Data frames are sent at a fixed 6 Mbps, but only the handshake frames
+need that. The other data frames are fine with the automatic rate once
+the connection is up.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/net/wireless/realtek/rtw89/sdio.c | 9 +++------
+ 1 file changed, 3 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/sdio.c b/drivers/net/wireless/realtek/rtw89/sdio.c
+index 52800d0..4d86759 100644
+--- a/drivers/net/wireless/realtek/rtw89/sdio.c
++++ b/drivers/net/wireless/realtek/rtw89/sdio.c
+@@ -7,10 +7,6 @@
+ #include "reg.h"
+ #include "sdio.h"
+ 
+-/* Temporary: the automatic data rate fails to get frames acknowledged */
+-static bool rtw89_sdio_fixed_rate = true;
+-module_param_named(fixed_rate, rtw89_sdio_fixed_rate, bool, 0644);
+-
+ static struct sdio_func *rtw89_sdio_func(struct rtw89_dev *rtwdev)
+ {
+ 	struct rtw89_sdio *rtwsdio = (struct rtw89_sdio *)rtwdev->priv;
+@@ -614,8 +610,9 @@ static int rtw89_sdio_tx_data(struct rtw89_dev *rtwdev,
+ 	struct rtw89_txwd_body *txdesc;
+ 	int ret;
+ 
+-	if (tx_req->tx_type == RTW89_CORE_TX_TYPE_DATA &&
+-	    rtw89_sdio_fixed_rate) {
++	/* The handshake gets no ACK at the rates the firmware picks for it. */
++	if (IEEE80211_SKB_CB(skb)->control.flags &
++	    IEEE80211_TX_CTRL_PORT_CTRL_PROTO) {
+ 		desc_info->use_rate = true;
+ 		desc_info->dis_data_fb = true;
+ 		desc_info->data_rate = RTW89_HW_RATE_OFDM6;
+-- 
+2.43.0
+
