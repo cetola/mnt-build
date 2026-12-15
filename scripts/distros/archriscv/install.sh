@@ -33,7 +33,7 @@ pacman_retry "${PACMAN[@]}" -Syu --noconfirm
 if [[ "$KERNEL_FROM_TARBALL" == 1 ]]; then
   : "${KREL:?}" "${DTB:?}"
   echo "Installing essential packages..."
-  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base dracut networkmanager sudo openssh wireless-regdb
+  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base dracut networkmanager sudo openssh wireless-regdb linux-firmware-realtek
 
   [[ -f "/usr/lib/modules/$KREL/modules.order" ]] || { echo "kernel modules for $KREL missing" >&2; exit 1; }
   echo "Running depmod for $KREL..."
@@ -47,7 +47,7 @@ if [[ "$KERNEL_FROM_TARBALL" == 1 ]]; then
   KERNEL_FDT="/dtbs/$DTB"
 else
   echo "Installing essential packages..."
-  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base base-devel git cpio dracut networkmanager sudo openssh wireless-regdb
+  pacman_retry "${PACMAN[@]}" -S --needed --noconfirm base base-devel git cpio dracut networkmanager sudo openssh wireless-regdb linux-firmware-realtek
 
   KERNEL_PKG="linux-mnt-reform-rc-bin"
   AUR_DIR="/tmp/$KERNEL_PKG-aur"
