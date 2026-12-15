@@ -267,8 +267,7 @@ configure_network_services() {
   rm -f /etc/resolv.conf
   ln -s /run/NetworkManager/resolv.conf /etc/resolv.conf
 
-  # Look at the files, not systemctl. image-gen.sh bind-mounts the host /run,
-  # so is-enabled reports host state that never reaches the image.
+  # A disabled unit must leave no links behind.
   leftovers=$(find /etc/systemd/system \( -lname '*systemd-networkd*' -o -lname '*systemd-resolved*' \) -print)
   if [ -n "$leftovers" ]; then
     echo "systemd-networkd/resolved links remain in /etc/systemd/system:" >&2

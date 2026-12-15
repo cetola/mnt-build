@@ -593,7 +593,7 @@ mount_virtual_filesystems() {
   mount -t sysfs /sys "$ROOT_MNT/sys"
   mount --rbind /dev "$ROOT_MNT/dev"
   mount --make-rslave "$ROOT_MNT/dev"
-  mount -o bind /run "$ROOT_MNT/run"
+  mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$ROOT_MNT/run"
 }
 
 configure_dns() {
