@@ -1,0 +1,37 @@
+From 605eac73c31c4fde47f257042983a1b2e20e3ac2 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Tue, 15 Dec 2026 15:10:09 -0800
+Subject: [PATCH] wifi: rtw89: skip PHY status setup while powered off
+
+rtw89_ops_config() can power the chip off with rtw89_enter_ips() and
+then call rtw89_physts_parsing_init() for a monitor mode change in the
+same call. That writes PHY registers of a powered off chip. On a bus
+that reports failed register accesses, these time out with -110.
+
+Call rtw89_physts_parsing_init() only when the chip is powered on.
+rtw89_core_start() runs it again through rtw89_phy_dm_init(), so the
+monitor mode setting is applied at the next power on.
+
+Fixes: 847758f15f46 ("wifi: rtw89: phy: enable IE-09/IE-10 PHY status report for monitor mode")
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/net/wireless/realtek/rtw89/mac80211.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 9e6cafc..ce6a344 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -98,7 +98,8 @@ static int rtw89_ops_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
+ 	    !rtwdev->scanning)
+ 		rtw89_enter_ips(rtwdev);
+ 
+-	if (changed & IEEE80211_CONF_CHANGE_MONITOR)
++	if ((changed & IEEE80211_CONF_CHANGE_MONITOR) &&
++	    test_bit(RTW89_FLAG_POWERON, rtwdev->flags))
+ 		rtw89_physts_parsing_init(rtwdev);
+ 
+ 	return 0;
+-- 
+2.43.0
+
