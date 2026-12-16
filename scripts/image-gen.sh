@@ -46,6 +46,8 @@ source "$SCRIPT_DIR/common.sh"
 
 # Global state
 DISTRO=""
+SYSIMAGES=()
+FINAL_IMAGES=()
 LOOPDEV=""
 BOOT_PART=""
 ROOT_PART=""
@@ -94,10 +96,12 @@ die() {
 usage() {
   cat <<'EOF'
 Usage:
-  image-gen.sh --sysimage <name> [--bootloader <choice>] [--distro <name>]
+  image-gen.sh --sysimage <name>... [--bootloader <choice>] [--distro <name>]
 
 Options:
-  --sysimage <name>         Target platform sysimage. Supported values:
+  --sysimage <name>         Target platform sysimage. Repeat it to build one
+                            image per board from a single base install
+                            (aarch64 only). Supported values:
                             - pocket-reform-system-a311d
                             - reform-system-a311d
                             - reform-next-system-rk3588
@@ -129,7 +133,7 @@ Options:
   --bootloader-artifact <path>
                             Use this bootloader file (e.g. from "mnt-build uboot"
                             in the build container) instead of building or
-                            downloading one.
+                            downloading one. Only with a single --sysimage.
   -h, --help                Show this help.
 EOF
 }
@@ -159,7 +163,7 @@ load_distro() {
 
   # shellcheck source=/dev/null
   source "$distro_file"
-  IMAGE="$DOWNLOADS_DIR/${DISTRO_IMAGE_PREFIX}-sys-mnt-image.img"
+  IMAGE="$DOWNLOADS_DIR/${DISTRO_IMAGE_PREFIX}-base.img"
 
   if [[ -n "${DISTRO_ARCH:-}" && "$DISTRO_ARCH" != "$TARGET_ARCH" ]]; then
     die "Distro $DISTRO is $DISTRO_ARCH, but $SYSIMAGE needs $TARGET_ARCH"
@@ -173,14 +177,12 @@ load_distro() {
 }
 
 parse_args() {
-  local sysimage_set=false
-
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --sysimage)
         [[ $# -lt 2 ]] && die "--sysimage requires an argument"
-        SYSIMAGE="$2"
-        sysimage_set=true
+        [[ " ${SYSIMAGES[*]} " != *" $2 "* ]] || die "--sysimage $2 given twice"
+        SYSIMAGES+=("$2")
         shift 2
         ;;
       --bootloader)
@@ -216,9 +218,12 @@ parse_args() {
     esac
   done
 
-  if [[ "$sysimage_set" != "true" ]]; then
+  if (( ${#SYSIMAGES[@]} == 0 )); then
     usage
     die "--sysimage is required"
+  fi
+  if (( ${#SYSIMAGES[@]} > 1 )) && [[ -n "$LOCAL_BOOTLOADER_ARTIFACT" ]]; then
+    die "--bootloader-artifact only works with a single --sysimage"
   fi
 }
 
@@ -230,7 +235,7 @@ apply_barebox_bootloader() {
   BOOTLOADER_PROJECT="${BAREBOX_PROJECT}"
   BOOTLOADER_TAG="${BAREBOX_TAG}"
   BOOTLOADER_FILENAME="${BAREBOX_ARTIFACT}"
-  UBOOT_ARTIFACT_GLOB="barebox-*.img"
+  UBOOT_ARTIFACT_GLOB=""
   BOOTLOADER_SOURCE_MODE="source"
   FSBL_PATCHES_SUBDIR="barebox"
   BOOTLOADER_SHA1=""
@@ -302,11 +307,6 @@ check_required_tools() {
     fi
   done
 
-  # A host of another architecture needs qemu-user-static for the chroot
-  if (( NEEDS_QEMU )) && [[ ! -f "$QEMU_STATIC" ]]; then
-    missing_tools+=("qemu-user-static qemu-user-static-binfmt")
-  fi
-
   if [[ ${#missing_tools[@]} -gt 0 ]]; then
     log_error "Missing required tools/packages:"
     for tool in "${missing_tools[@]}"; do
@@ -319,6 +319,13 @@ check_required_tools() {
   fi
 
   log "All required tools found."
+}
+
+# A host of another architecture needs qemu-user-static for the chroot
+check_qemu() {
+  if (( NEEDS_QEMU )) && [[ ! -f "$QEMU_STATIC" ]]; then
+    die "Missing $QEMU_STATIC. Install qemu-user-static and qemu-user-static-binfmt."
+  fi
 }
 
 # ============================================================================
@@ -361,6 +368,7 @@ trap cleanup EXIT
 
 create_disk_image() {
   log "Creating sparse disk image..."
+  rm -f "$IMAGE"
   truncate -s "${IMAGE_SIZE_GB}G" "$IMAGE"
 }
 
@@ -702,6 +710,7 @@ configure_boot_dtb_symlink() {
 
   expected_dtb="${KERNEL_DTB_STEM}-${INSTALLED_KERNEL_VERSION}.dtb"
   if [[ ! -f "$dtb_dir/$expected_dtb" ]]; then
+    [[ -z "$KERNEL_TARBALL" ]] || die "Kernel tarball has no $expected_dtb"
     log_warn "Expected DTB not found: $dtb_dir/$expected_dtb"
     log_warn "Skipping DTB symlink setup; image generation will continue."
     log_warn "User may need to manually copy/link the correct DTB."
@@ -777,36 +786,30 @@ fix_file_ownership() {
   log "Fixing ownership and permissions of output files..."
   get_target_ownership
   
-  chown "$TARGET_UID:$TARGET_GID" "$IMAGE"
   # Skip the mount points. A mount left there may lead back to the host.
   find "$WORK_DIR" -path "$MOUNT_DIR" -prune -o \
     -exec chown -h "$TARGET_UID:$TARGET_GID" {} +
   chown "$TARGET_UID:$TARGET_GID" "$LOGFILE"
   
-  chmod 644 "$IMAGE"
+  chmod 644 "${FINAL_IMAGES[@]}"
   chmod 644 "$LOGFILE"
 }
 
-rename_outputs_for_kernel_version() {
+final_image_path() {
   local image_prefix="${DISTRO_IMAGE_PREFIX}-sys-mnt-image"
-  local final_image=""
-  local final_logfile="$DOWNLOADS_DIR/image-gen-${INSTALLED_KERNEL_VERSION}-${TIMESTAMP}.log"
 
   if [[ -n "${IMAGE_PLATFORM:-}" && -n "${IMAGE_SOM:-}" ]]; then
     image_prefix="${DISTRO_IMAGE_PREFIX}-sys-mnt-${IMAGE_PLATFORM}-${IMAGE_SOM}"
   fi
 
-  final_image="$DOWNLOADS_DIR/${image_prefix}-${INSTALLED_KERNEL_VERSION}.img"
+  printf '%s\n' "$DOWNLOADS_DIR/${image_prefix}-${INSTALLED_KERNEL_VERSION}.img"
+}
 
-  if [[ "$IMAGE" != "$final_image" ]]; then
-    mv "$IMAGE" "$final_image"
-    IMAGE="$final_image"
-  fi
+rename_logfile_for_kernel_version() {
+  local final_logfile="$DOWNLOADS_DIR/image-gen-${INSTALLED_KERNEL_VERSION}-${TIMESTAMP}.log"
 
-  if [[ "$LOGFILE" != "$final_logfile" ]]; then
-    mv "$LOGFILE" "$final_logfile"
-    LOGFILE="$final_logfile"
-  fi
+  mv "$LOGFILE" "$final_logfile"
+  LOGFILE="$final_logfile"
 }
 
 generate_bmap() {
@@ -823,18 +826,18 @@ generate_bmap() {
 }
 
 print_summary() {
-  log_section "Disk image successfully created"
-  echo "  $IMAGE"
-  if command -v bmaptool >/dev/null 2>&1; then
-    echo "  $IMAGE.bmap"
-  fi
+  local image
+
+  log_section "Disk images successfully created"
+  for image in "${FINAL_IMAGES[@]}"; do
+    echo "  $image"
+    if command -v bmaptool >/dev/null 2>&1; then
+      echo "  $image.bmap"
+    fi
+  done
   echo
   echo "Log file saved to: $LOGFILE"
-  echo "Target sysimage: $SYSIMAGE"
-  if [[ -n "${IMAGE_PLATFORM:-}" && -n "${IMAGE_SOM:-}" ]]; then
-    echo "Platform: $IMAGE_PLATFORM"
-    echo "SoM: $IMAGE_SOM"
-  fi
+  echo "Target sysimages: ${SYSIMAGES[*]}"
   echo
   echo "Contents:"
   echo "  - Boot partition with kernel, DTB, and initramfs"
@@ -843,14 +846,115 @@ print_summary() {
   echo
   echo "To write to SD card:"
   if command -v bmaptool >/dev/null 2>&1; then
-    echo "  (Fast) sudo bmaptool copy $IMAGE /dev/sdX"
-    echo "  (Slow) sudo dd if=$IMAGE of=/dev/sdX bs=4M status=progress conv=fsync"
+    echo "  (Fast) sudo bmaptool copy <image> /dev/sdX"
+    echo "  (Slow) sudo dd if=<image> of=/dev/sdX bs=4M status=progress conv=fsync"
   else
-    echo "  sudo dd if=$IMAGE of=/dev/sdX bs=4M status=progress conv=fsync"
+    echo "  sudo dd if=<image> of=/dev/sdX bs=4M status=progress conv=fsync"
     echo
     echo "  For faster writing, install bmap-tools:"
     echo "  sudo pacman -S bmap-tools"
   fi
+}
+
+# ============================================================================
+# Stages
+# ============================================================================
+
+board_state_file() {
+  printf '%s\n' "$WORK_DIR/boards/$1.env"
+}
+
+# Resolve a board's config and bootloader, and save what the later stages need.
+# Runs in a subshell so that one board's settings cannot leak into another's.
+prepare_board() {
+  (
+    SYSIMAGE="$1"
+    log_section "Preparing $SYSIMAGE"
+    configure_sysimage
+    TARGET_ARCH="${TARGET_ARCH:-aarch64}"
+    apply_bootloader_choice
+    preflight_bootloader_artifact
+    verify_bootloader_checksum
+
+    local var
+    for var in SYSIMAGE TARGET_ARCH BOOTARGS KERNEL_DTB_STEM IMAGE_PLATFORM IMAGE_SOM \
+      SD_BOOT BOOTLOADER_OFFSET FLASHBIN_OFFSET BOOTLOADER_ARTIFACT_PATH; do
+      printf '%s=%q\n' "$var" "${!var:-}"
+    done > "$(board_state_file "$SYSIMAGE")"
+  )
+}
+
+# Everything that is the same for all boards of one architecture and distro.
+build_base_image() {
+  log_section "Building the base image"
+  create_disk_image
+  partition_image
+  setup_loop_device
+  format_partitions
+  mount_partitions
+
+  download_dependencies
+  extract_rootfs
+  distro_prepare_rootfs
+  if declare -F distro_install_kernel_files >/dev/null; then
+    distro_install_kernel_files
+  fi
+
+  create_fstab
+  setup_chroot_environment
+
+  create_chroot_script
+  run_chroot_installation
+  resolve_installed_kernel_version
+  configure_extlinux
+  cleanup_chroot_environment
+
+  reclaim_filesystem_free_space
+  cleanup_mounts
+  sync
+}
+
+# Turn the base image into one board's image. The last board takes the base
+# image itself instead of a copy.
+build_board_image() {
+  local sysimage="$1"
+  local is_last="$2"
+  local final_image
+
+  final_image="$(
+    # shellcheck source=/dev/null
+    source "$(board_state_file "$sysimage")"
+    final_image_path
+  )"
+
+  (
+    trap cleanup EXIT
+    # shellcheck source=/dev/null
+    source "$(board_state_file "$sysimage")"
+    log_section "Building the image for $SYSIMAGE"
+
+    local base_image="$IMAGE"
+    IMAGE="${final_image}.part"
+    if [[ "$is_last" == "true" ]]; then
+      mv "$base_image" "$IMAGE"
+    else
+      cp --sparse=always "$base_image" "$IMAGE"
+    fi
+
+    install_bootloader_to_image
+    setup_loop_device
+    mount "$BOOT_PART" "$BOOT_MNT"
+    install_bootloader_to_boot_partition
+    check_kernel_fits_load_window
+    configure_boot_dtb_symlink
+    cleanup_mounts
+
+    mv "$IMAGE" "$final_image"
+    IMAGE="$final_image"
+    generate_bmap
+  )
+
+  FINAL_IMAGES+=("$final_image")
 }
 
 # ============================================================================
@@ -859,63 +963,56 @@ print_summary() {
 
 main() {
   parse_args "$@"
-  configure_sysimage
-  set_target_arch
-  load_distro
-  apply_bootloader_choice
 
   # Create working directories before opening the logfile in downloads/.
-  mkdir -p "$DOWNLOADS_DIR" "$BOOT_MNT" "$ROOT_MNT"
+  mkdir -p "$DOWNLOADS_DIR" "$BOOT_MNT" "$ROOT_MNT" "$WORK_DIR/boards"
 
   exec > >(tee -a "$LOGFILE") 2>&1
-  
+
   log "Logging to: $LOGFILE"
   log "Started at: $(date)"
-  log "Selected sysimage: $SYSIMAGE"
+  log "Selected sysimages: ${SYSIMAGES[*]}"
   echo
-  
+
   check_root
   check_required_tools
   echo
-  
-  preflight_bootloader_artifact
-  
-  create_disk_image
-  partition_image
-  setup_loop_device
-  format_partitions
-  mount_partitions
-  
-  download_dependencies
-  verify_bootloader_checksum
-  install_bootloader_to_image
-  install_bootloader_to_boot_partition
-  extract_rootfs
-  distro_prepare_rootfs
-  if declare -F distro_install_kernel_files >/dev/null; then
-    distro_install_kernel_files
+
+  local sysimage sysimage_arch arch=""
+  for sysimage in "${SYSIMAGES[@]}"; do
+    prepare_board "$sysimage"
+    sysimage_arch="$(
+      # shellcheck source=/dev/null
+      source "$(board_state_file "$sysimage")"
+      printf '%s' "$TARGET_ARCH"
+    )"
+    if [[ -n "$arch" && "$sysimage_arch" != "$arch" ]]; then
+      die "All sysimages must have the same architecture ($sysimage is $sysimage_arch, not $arch)"
+    fi
+    arch="$sysimage_arch"
+  done
+  # The riscv64 base has board-specific boot arguments.
+  if [[ "$arch" == "riscv64" ]] && (( ${#SYSIMAGES[@]} > 1 )); then
+    die "Only one --sysimage at a time for riscv64"
   fi
-  
-  create_fstab
-  setup_chroot_environment
-  
-  create_chroot_script
-  run_chroot_installation
-  resolve_installed_kernel_version
-  check_kernel_fits_load_window
-  configure_boot_dtb_symlink
-  configure_extlinux
-  cleanup_chroot_environment
-  
-  reclaim_filesystem_free_space
-  cleanup_mounts
-  sync
-  
-  rename_outputs_for_kernel_version
+
+  # The base stage runs with the first board's settings.
+  # shellcheck source=/dev/null
+  source "$(board_state_file "${SYSIMAGES[0]}")"
+  set_target_arch
+  load_distro
+  check_qemu
+  build_base_image
+
+  local i last=$(( ${#SYSIMAGES[@]} - 1 ))
+  for i in "${!SYSIMAGES[@]}"; do
+    build_board_image "${SYSIMAGES[i]}" "$( (( i == last )) && echo true || echo false)"
+  done
+
+  rename_logfile_for_kernel_version
   fix_file_ownership
-  generate_bmap
   print_summary
-  
+
   log "Completed at: $(date)"
 }
 

@@ -54,7 +54,7 @@ jobs:
 
           ls -lh artifact-zips
 
-      - name: Unzip non-log artifact
+      - name: Unzip non-log artifacts
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -80,14 +80,10 @@ jobs:
             exit 1
           fi
 
-          if [[ ${#publish_zips[@]} -ne 1 ]]; then
-            echo "Expected exactly one non-log artifact archive, found ${#publish_zips[@]}." >&2
-            printf 'Candidates:\n%s\n' "${publish_zips[@]}" >&2
-            exit 1
-          fi
-
-          name="$(basename "${publish_zips[0]}" .zip)"
-          unzip -o "${publish_zips[0]}" -d "artifact-dist/$name"
+          for zip_path in "${publish_zips[@]}"; do
+            name="$(basename "$zip_path" .zip)"
+            unzip -o "$zip_path" -d "artifact-dist/$name"
+          done
           find artifact-dist -maxdepth 2 -type f -ls
 
       - name: Prepare release files

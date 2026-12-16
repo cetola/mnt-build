@@ -2,11 +2,22 @@
 
 `scripts/image-gen.sh` creates a bootable disk image. It needs root.
 
+Images are for arm64 and RISC-V only. There are no x86 images, because MNT has no x86 platform yet.
+
 ```bash
 sudo ./scripts/image-gen.sh --sysimage pocket-reform-system-imx8mp
 ```
 
 The results land in `image-gen/downloads/`. See `--help` for all options.
+
+Repeat `--sysimage` to get images for several arm64 boards. The rootfs and kernel are installed once. Each board's image then gets its own bootloader and DTB link. `--bootloader` applies to all of them.
+
+```bash
+sudo ./scripts/image-gen.sh --sysimage pocket-reform-system-imx8mp \
+  --sysimage pocket-reform-system-rk3588
+```
+
+In CI, the "Local Image Gen All" workflow does this for every board and distro you check.
 
 ## SoMs
 
@@ -17,6 +28,8 @@ The results land in `image-gen/downloads/`. See `--help` for all options.
 | RCORE (RK3588) | `pocket-reform-system-rk3588`, `reform-system-rk3588`, `reform-next-system-rk3588` |
 | Radxa CM5 (RK3588S) | `pocket-reform-system-rk3588s` |
 | BPI-CM6 (K1) | `pocket-reform-system-spacemitk1` |
+
+**Radxa CM5 and a blank screen.** On one Pocket Reform, controller firmware 20260819 never answered the CM5 over SPI. Linux logged `mnt_sc spi5.0: cmd failed after 10 retries!` and the screen stayed blank. Flashing the controller from the [`sysctl-fw/i2c-bus-recovery`](https://source.mnt.re/stephano/pocket-reform/-/tree/sysctl-fw/i2c-bus-recovery) branch fixed it. We don't know which change did it.
 
 The SoMs can go in other MNT laptops too. The build needs a sysimage for each pairing. [Request](https://github.com/cetola/mnt-build/issues/new?template=image-request.yml) the one you need.
 

@@ -54,7 +54,8 @@ pacman_run_with_retry \
 echo "Installing essential packages..."
 pacman_run_with_retry \
   $PACMAN -S --needed --noconfirm \
-  base base-devel dracut networkmanager cpio git dkms sudo linux-firmware-atheros
+  base base-devel dracut networkmanager cpio git dkms sudo usb_modeswitch \
+  linux-firmware-atheros linux-firmware-mediatek linux-firmware-realtek
 
 echo "Removing conflicting linux-aarch64 package if present..."
 remove_installed_packages() {

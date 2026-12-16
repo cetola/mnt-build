@@ -1,0 +1,277 @@
+name: Local Image Gen All
+
+# Builds images for every checked board on every checked distro. There is one
+# job per architecture and distro, so boards share one base install.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pocket-reform-system-a311d:
+        description: "Board: Pocket Reform, A311D (arm64)"
+        type: boolean
+        default: false
+      reform-system-a311d:
+        description: "Board: Reform 2, A311D (arm64)"
+        type: boolean
+        default: false
+      pocket-reform-system-imx8mp:
+        description: "Board: Pocket Reform, i.MX8MP (arm64)"
+        type: boolean
+        default: false
+      reform-system-imx8mp:
+        description: "Board: Reform 2, i.MX8MP (arm64)"
+        type: boolean
+        default: false
+      pocket-reform-system-rk3588:
+        description: "Board: Pocket Reform, RK3588 (arm64)"
+        type: boolean
+        default: false
+      reform-system-rk3588:
+        description: "Board: Reform 2, RK3588 (arm64)"
+        type: boolean
+        default: false
+      reform-next-system-rk3588:
+        description: "Board: Reform Next, RK3588 (arm64)"
+        type: boolean
+        default: false
+      pocket-reform-system-rk3588s:
+        description: "Board: Pocket Reform, RK3588S (arm64)"
+        type: boolean
+        default: false
+      pocket-reform-system-spacemitk1:
+        description: "Board: Pocket Reform, K1 (riscv64)"
+        type: boolean
+        default: false
+      arch:
+        description: "Distro: Arch (archriscv on riscv64)"
+        type: boolean
+        default: true
+      alpine:
+        description: "Distro: Alpine"
+        type: boolean
+        default: false
+      tumbleweed:
+        description: "Distro: Tumbleweed"
+        type: boolean
+        default: false
+      void:
+        description: "Distro: Void (arm64 only)"
+        type: boolean
+        default: false
+      bootloader:
+        description: Bootloader for all boards. "default" is uboot-prebuilt, or barebox-source for boards without U-Boot.
+        type: choice
+        default: default
+        options:
+          - default
+          - uboot-prebuilt
+          - uboot-source
+          - barebox-source
+      uboot_sha:
+        description: Optional U-Boot commit SHA (used with uboot-source)
+        required: false
+        type: string
+      kernel_release_tag:
+        description: Release to take the kernel from, without the -<arch> suffix. Not used for Arch.
+        required: false
+        type: string
+      zero_fill_max_mb:
+        description: Max MiB for bounded zero-fill before final trim
+        required: true
+        default: "2048"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-26.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate inputs and build the job matrix
+        id: plan
+        env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          set -euo pipefail
+          source scripts/sysimage-config.sh
+
+          checked() { jq -e --arg k "$1" '.[$k] == true' <<< "$INPUTS" >/dev/null; }
+          contains() { local x="$1"; shift; local e; for e in "$@"; do [[ "$e" == "$x" ]] && return 0; done; return 1; }
+
+          bootloader="$(jq -r .bootloader <<< "$INPUTS")"
+          arm64=()
+          riscv64=()
+          errors=0
+          for sysimage in "${SUPPORTED_SYSIMAGES[@]}"; do
+            checked "$sysimage" || continue
+            if [[ "$bootloader" == uboot-* ]] && is_barebox_only_sysimage "$sysimage"; then
+              echo "::error::$sysimage: no U-Boot support, use bootloader default or barebox-source"; errors=1
+            fi
+            if [[ "$bootloader" == barebox-source ]] && ! contains "$sysimage" "${BAREBOX_SUPPORTED_SYSIMAGES[@]}"; then
+              echo "::error::$sysimage: barebox-source only works for ${BAREBOX_SUPPORTED_SYSIMAGES[*]}"; errors=1
+            fi
+            if [[ "$sysimage" == *-spacemitk1 ]]; then
+              riscv64+=("$sysimage")
+            else
+              arm64+=("$sysimage")
+            fi
+          done
+
+          entries=()
+          add() {
+            local arch="$1" os="$2"
+            shift 2
+            entries+=("$(jq -cn --arg a "$arch" --arg o "$os" --arg s "$*" '{arch: $a, os: $o, sysimages: $s}')")
+          }
+          for os in arch alpine tumbleweed void; do
+            checked "$os" || continue
+            if [[ ${#arm64[@]} -gt 0 ]]; then
+              add aarch64 "$os" "${arm64[@]}"
+            fi
+            if [[ ${#riscv64[@]} -gt 0 ]]; then
+              case "$os" in
+                arch) add riscv64 archriscv "${riscv64[@]}" ;;
+                void) echo "::warning::Void has no riscv64 image, skipping it for ${riscv64[*]}" ;;
+                *) add riscv64 "$os" "${riscv64[@]}" ;;
+              esac
+            fi
+          done
+
+          if [[ ${#arm64[@]} -eq 0 && ${#riscv64[@]} -eq 0 ]]; then
+            echo "::error::No board checked"; errors=1
+          elif [[ ${#entries[@]} -eq 0 ]]; then
+            echo "::error::No distro to build for the checked boards"; errors=1
+          fi
+          [[ $errors -eq 0 ]] || exit 1
+
+          matrix="$(printf '%s\n' "${entries[@]}" | jq -cs '{include: .}')"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Images"
+            echo ""
+            echo "| Arch | Distro | Sysimages |"
+            echo "|---|---|---|"
+            jq -r '.include[] | "| \(.arch) | \(.os) | \(.sysimages) |"' <<< "$matrix"
+            echo ""
+            echo "Bootloader: \`$bootloader\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: build (${{ matrix.os }}, ${{ matrix.arch }})
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: false
+
+      - name: Check out reform-tools
+        run: python3 scripts/reform_tools.py ensure --build-dir .
+
+      - name: Install required host packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            coreutils \
+            util-linux \
+            parted \
+            e2fsprogs \
+            curl \
+            tar \
+            cpio \
+            bmap-tools \
+            zstd \
+            uuid-dev \
+            libgnutls28-dev \
+            libssl-dev \
+            build-essential \
+            bison \
+            flex \
+            python3-dev \
+            swig \
+            gcc-aarch64-linux-gnu \
+            python3-pyelftools
+
+      - name: Set up QEMU for the riscv64 chroot
+        if: ${{ matrix.arch == 'riscv64' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y qemu-user-static binfmt-support
+
+      - name: Download kernel tarballs
+        if: ${{ matrix.os != 'arch' && matrix.os != 'archriscv' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.kernel_release_tag }}
+          IMAGE_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$RELEASE_TAG" ]]; then
+            # An rc is released under a pre- tag.
+            RELEASE_TAG="$(PYTHONPATH=scripts python3 -c 'from config import DEFAULT_KERNEL_VERSION as v, DEFAULT_LOCALVERSION_REV as r; print(("pre-" if "-rc" in v else "") + f"{v}.reform{r}")')"
+          fi
+          RELEASE_TAG="$RELEASE_TAG-$IMAGE_ARCH"
+          echo "Taking the kernel from release $RELEASE_TAG"
+          echo "- kernel release: \`$RELEASE_TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir kernel-release \
+            --pattern "kernel-*-$IMAGE_ARCH.tar.gz" --pattern "reform2_lpc-*-$IMAGE_ARCH.tar.gz"
+          ls -lh kernel-release
+
+      - name: Run image-gen.sh on runner (as root)
+        env:
+          SYSIMAGES: ${{ matrix.sysimages }}
+          IMAGE_OS: ${{ matrix.os }}
+          BOOTLOADER: ${{ inputs.bootloader }}
+          UBOOT_SHA: ${{ inputs.uboot_sha }}
+          ZERO_FILL_MAX_MB: ${{ inputs.zero_fill_max_mb }}
+        run: |
+          set -euo pipefail
+          args=(--distro "$IMAGE_OS")
+          for sysimage in $SYSIMAGES; do
+            args+=(--sysimage "$sysimage")
+          done
+          if [[ "$BOOTLOADER" != default ]]; then
+            args+=(--bootloader "$BOOTLOADER")
+          fi
+          if [[ "$IMAGE_OS" != arch && "$IMAGE_OS" != archriscv ]]; then
+            args+=(--kernel-tarball "$(echo kernel-release/kernel-*.tar.gz)")
+          fi
+          df -h .
+          sudo --preserve-env=UBOOT_SHA,ZERO_FILL_MAX_MB ./scripts/image-gen.sh "${args[@]}"
+
+      - name: Package outputs (zstd, bmap, logs, sha256)
+        env:
+          SYSIMAGES: ${{ matrix.sysimages }}
+          IMAGE_OS: ${{ matrix.os }}
+          BOOTLOADER: ${{ inputs.bootloader }}
+          UBOOT_SHA: ${{ inputs.uboot_sha }}
+          ZERO_FILL_MAX_MB: ${{ inputs.zero_fill_max_mb }}
+        run: |
+          set -euo pipefail
+          manifest=("Sysimages: $SYSIMAGES" "OS: $IMAGE_OS" "Bootloader: $BOOTLOADER")
+          if [[ -n "$UBOOT_SHA" ]]; then
+            manifest+=("U-Boot SHA: $UBOOT_SHA")
+          fi
+          manifest+=("ZERO_FILL_MAX_MB: $ZERO_FILL_MAX_MB")
+          bash scripts/package-image.sh "$IMAGE_OS" "${manifest[@]}"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: mnt-reform-image-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
