@@ -8,6 +8,12 @@
         "is-origin": true
       },
       {
+        "name": "github",
+        "url": "https://github.com/cetola/mnt-linux.git",
+        "is-origin": false,
+        "fallback": true
+      },
+      {
         "name": "mnt",
         "url": "https://source.mnt.re/reform/linux.git",
         "is-origin": false

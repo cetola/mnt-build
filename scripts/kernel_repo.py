@@ -21,6 +21,8 @@ from runner import CommandRunner
 REMOTE_STATUS_TIMEOUT = 10
 # Seconds to wait for a single-branch fetch before giving up on that remote.
 REMOTE_FETCH_TIMEOUT = 600
+# How long the origin gets to answer before the fallback is used.
+ORIGIN_PROBE_TIMEOUT = 10
 
 
 def kversion_flag(version: str, localversion_rev: int = DEFAULT_LOCALVERSION_REV) -> str:
@@ -946,25 +948,28 @@ class KernelRepo:
             )
 
         tag = self.config.tag
-        if shallow:
-            found = self.run_command(['git', 'ls-remote', '--tags', origin.url, f'refs/tags/{tag}'],
-                                     cwd=self.config.build_dir, check=False)
-            if found.returncode == 0 and not found.stdout.strip():
-                raise BuildError(
-                    f"{origin.url} has no tag {tag}. Push the tag, or build a version "
-                    "and revision that has one."
+        sources = [origin]
+        try:
+            fallback = next((r for r in load_kernel_remotes(remotes_file) if r.fallback), None)
+        except ValueError as e:
+            raise BuildError(str(e))
+        if fallback:
+            sources.append(fallback)
+            if not self._answers(origin.url):
+                self.logger.warning(
+                    f"{origin.url} is not answering. Using {fallback.url}."
                 )
-            self.logger.info(f"No kernel at {linux_dir}. Cloning {tag} only from {origin.url}...")
-            cmd = ['git', 'clone', '--depth', '1', '--branch', tag, '--origin', 'origin',
-                   origin.url, str(linux_dir)]
-        else:
-            self.logger.info(f"No kernel at {linux_dir}. Cloning {origin.url}...")
-            cmd = ['git', 'clone', '--no-checkout', '--origin', 'origin',
-                   origin.url, str(linux_dir)]
-        result = self.run_command(cmd, cwd=self.config.build_dir, check=False)
-        if result.returncode != 0:
-            detail = f" git said:\n{result.stderr}" if result.stderr else ""
-            raise BuildError(f"Could not clone {origin.url} into {linux_dir}.{detail}")
+                sources = [fallback]
+        for index, source in enumerate(sources):
+            problem = self._clone_from(source.url, tag, shallow)
+            if problem is None:
+                break
+            if index + 1 == len(sources):
+                raise BuildError(problem)
+            self.logger.warning(f"{problem}\nTrying {sources[index + 1].url} instead.")
+        if source is not origin:
+            self.run_command(['git', 'remote', 'set-url', 'origin', origin.url],
+                             cwd=linux_dir, log_cmd=False)
         if origin.push_url:
             self.run_command(['git', 'remote', 'set-url', '--push', 'origin', origin.push_url],
                              cwd=linux_dir, log_cmd=False)
@@ -979,6 +984,26 @@ class KernelRepo:
             f"{Colors.GREEN}✓{Colors.RESET} Cloned the kernel at {tag}. "
             "For the other remotes run: mnt-build dev-kernel add-remotes"
         )
+
+    def _clone_from(self, url: str, tag: str, shallow: bool) -> Optional[str]:
+        """Clone the kernel from url. None on success, otherwise what went wrong."""
+        linux_dir = self.config.linux_dir
+        if shallow:
+            found = self.run_command(['git', 'ls-remote', '--tags', url, f'refs/tags/{tag}'],
+                                     cwd=self.config.build_dir, check=False)
+            if found.returncode == 0 and not found.stdout.strip():
+                return f"{url} has no tag {tag}. Push the tag, or build a version and revision that has one."
+            self.logger.info(f"No kernel at {linux_dir}. Cloning {tag} only from {url}...")
+            cmd = ['git', 'clone', '--depth', '1', '--branch', tag, '--origin', 'origin',
+                   url, str(linux_dir)]
+        else:
+            self.logger.info(f"No kernel at {linux_dir}. Cloning {url}...")
+            cmd = ['git', 'clone', '--no-checkout', '--origin', 'origin', url, str(linux_dir)]
+        result = self.run_command(cmd, cwd=self.config.build_dir, check=False)
+        if result.returncode != 0:
+            detail = f" git said:\n{result.stderr}" if result.stderr else ""
+            return f"Could not clone {url} into {linux_dir}.{detail}"
+        return None
 
     def checkout_tag(self):
         """Detach HEAD at the build tag. The caller checks the tree is clean first."""
@@ -996,7 +1021,22 @@ class KernelRepo:
                     f"is not set up in {linux_dir}. Run: mnt-build dev-kernel add-remotes"
                 )
             self.logger.info(f"No local tag {tag}, checking {origin}...")
-            found = self._fetch_ref(origin, f'refs/tags/{tag}', f'refs/tags/{tag}')
+            sources = [origin]
+            fallback = self._fallback_remote()
+            if fallback:
+                sources.append(fallback.url)
+                if not self._answers(origin):
+                    self.logger.warning(
+                        f"{origin} is not answering. Using {fallback.url}."
+                    )
+                    sources = [fallback.url]
+            found = None
+            for index, source in enumerate(sources):
+                found = self._fetch_ref(source, f'refs/tags/{tag}', f'refs/tags/{tag}')
+                if found is not None:
+                    break
+                if index + 1 < len(sources):
+                    self.logger.warning(f"Could not reach {source}. Trying {sources[index + 1]} instead.")
             if found is None:
                 raise BuildError(
                     f"Could not reach {origin}, and tag {tag} is not here. "
@@ -1005,7 +1045,7 @@ class KernelRepo:
                 )
             if not found:
                 raise BuildError(self._missing_kernel_tag_message(origin))
-            self.logger.info(f"{Colors.GREEN}✓{Colors.RESET} Fetched {tag} from {origin}")
+            self.logger.info(f"{Colors.GREEN}✓{Colors.RESET} Fetched {tag} from {source}")
 
         target = self._ref_sha(f'refs/tags/{tag}')
         if self._ref_sha('HEAD') == target:
@@ -1022,6 +1062,26 @@ class KernelRepo:
                 f"Could not switch to {tag} in {linux_dir}. git said:\n{result.stderr}"
             )
         self.logger.info(f"{Colors.GREEN}✓{Colors.RESET} Checked out {tag} ({target[:12]})")
+
+    def _fallback_remote(self):
+        """The remote listed with "fallback": true, if any."""
+        wanted, _ = self.remotes.load()
+        return next((r for r in wanted if r.fallback), None)
+
+    def _answers(self, remote: str) -> bool:
+        """True if the remote (a name or URL) lists its refs within ORIGIN_PROBE_TIMEOUT."""
+        cmd = ['git', 'ls-remote', '--exit-code', remote, 'HEAD']
+        self.logger.debug(f"$ {' '.join(cmd)}")
+        try:
+            result = subprocess.run(
+                cmd, cwd=self.config.build_dir, capture_output=True, text=True,
+                timeout=ORIGIN_PROBE_TIMEOUT,
+                env={**os.environ, 'GIT_TERMINAL_PROMPT': '0',
+                     'GIT_SSH_COMMAND': os.environ.get('GIT_SSH_COMMAND', 'ssh -o BatchMode=yes')},
+            )
+        except subprocess.TimeoutExpired:
+            return False
+        return result.returncode == 0
 
     def _fetch_ref(self, remote: str, src: str, dst: str) -> Optional[bool]:
         """Fetch one ref. True if fetched, False if the remote lacks it, None if unreachable."""

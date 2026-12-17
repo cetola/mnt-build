@@ -50,6 +50,8 @@ class GitRemote(NamedTuple):
     push_url: Optional[str]
     # The remote the checkout must have as "origin".
     is_origin: bool
+    # Read from this one when the origin cannot be reached.
+    fallback: bool = False
 
 
 def load_remotes(path: Path, checkout: str) -> list[GitRemote]:
@@ -58,7 +60,8 @@ def load_remotes(path: Path, checkout: str) -> list[GitRemote]:
     {"<checkout>": {"remotes": [
         {"name": ..., "url": ..., "push-url": ..., "is-origin": true}, ...]}}
 
-    "push-url" and "is-origin" are optional. At most one remote may be the origin.
+    "push-url", "is-origin" and "fallback" are optional. At most one remote may be the origin
+    and at most one the fallback.
     """
     try:
         data = json.loads(path.read_text())
@@ -71,7 +74,7 @@ def load_remotes(path: Path, checkout: str) -> list[GitRemote]:
     if not isinstance(entries, list):
         raise ValueError(f'{path}: "{checkout}"."remotes" must be a list')
 
-    types = {"name": str, "url": str, "push-url": str, "is-origin": bool}
+    types = {"name": str, "url": str, "push-url": str, "is-origin": bool, "fallback": bool}
     remotes: list[GitRemote] = []
     for index, entry in enumerate(entries):
         where = f"{path}: {checkout} remote #{index + 1}"
@@ -89,12 +92,18 @@ def load_remotes(path: Path, checkout: str) -> list[GitRemote]:
         if any(r.name == entry["name"] for r in remotes):
             raise ValueError(f'{where}: duplicate name "{entry["name"]}"')
         remotes.append(GitRemote(
-            entry["name"], entry["url"], entry.get("push-url"), entry.get("is-origin", False)
+            entry["name"], entry["url"], entry.get("push-url"), entry.get("is-origin", False),
+            entry.get("fallback", False)
         ))
 
     origins = [r.name for r in remotes if r.is_origin]
     if len(origins) > 1:
         raise ValueError(f'{path}: more than one remote has "is-origin": true: {", ".join(origins)}')
+    fallbacks = [r.name for r in remotes if r.fallback]
+    if len(fallbacks) > 1:
+        raise ValueError(f'{path}: more than one remote has "fallback": true: {", ".join(fallbacks)}')
+    if any(r.fallback and r.is_origin for r in remotes):
+        raise ValueError(f'{path}: the origin cannot also be the fallback')
     return remotes
 
 

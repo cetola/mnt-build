@@ -11,6 +11,8 @@ jobs:
     strategy:
       matrix:
         include:
+          - src: https://git.sr.ht/~stephano/mnt-linux
+            dst: https://github.com/cetola/mnt-linux.git
           - src: https://source.mnt.re/reform/reform-tools.git
             dst: https://github.com/cetola/reform-tools-mirror.git
           - src: https://source.mnt.re/reform/reform-debian-packages.git
