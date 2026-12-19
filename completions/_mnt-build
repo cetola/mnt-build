@@ -97,6 +97,7 @@ _mnt_build() {
       _arguments -s \
         '--help[show install help]' \
         '--remove[print the commands that remove the installed build]' \
+        '--dry-run[show what would be written]' \
         '--kversion=[kernel version of the build]:kversion:' \
         '--build-dir=[build directory]:directory:_files -/' \
         '--kernel=[kernel checkout dir under build_dir (default: mnt-linux)]:kernel:' \

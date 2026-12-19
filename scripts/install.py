@@ -152,9 +152,10 @@ def extract(tarball: Path, dest: Path) -> Path:
 
 
 def install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
-            logger, root: Path = Path("/")) -> None:
+            logger, root: Path = Path("/"), dry_run: bool = False) -> None:
     paths = Paths(root)
-    require_root(root)
+    if not dry_run:
+        require_root(root)
     for tool in ("fdtget", "fdtput", "dracut", "depmod"):
         if not shutil.which(tool):
             raise BuildError(f"{tool} not found (fdtget and fdtput are in the dtc package)")
@@ -203,13 +204,30 @@ def install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
             if f'"{release}"' not in utsrelease.read_text():
                 raise BuildError(f"{headers_tar.name} does not match {release}")
 
+        running = os.uname().release
+        previous = [mark.parent for mark in paths.modules.glob(f"*/{MARK}")
+                    if mark.parent.name not in (release, running)]
+        secondary = entry_text(f"secondary ({release})", 2, "/secondary/Image",
+                               "/secondary/initramfs", "/secondary/dtb", boot["append"])
+        if dry_run:
+            written = [f"{modules}/" + (" (with headers)" if headers else ""),
+                       paths.secondary / "Image", paths.secondary / "initramfs",
+                       paths.secondary / "dtb", paths.boot / "primary.dtb",
+                       paths.helper, paths.hook]
+            print("Dry run: nothing is changed.\n\nWould write:")
+            print("".join(f"  {path}\n" for path in written))
+            if previous:
+                print("Would remove the modules of the previous install:")
+                print("".join(f"  {path}\n" for path in previous))
+            for name, text in (("primary.conf", primary), ("secondary.conf", secondary)):
+                print(f"{paths.entries / name}:\n{text}")
+            return
+
         confirm_override(paths, primary)
 
-        running = os.uname().release
-        for old in paths.modules.glob(f"*/{MARK}"):
-            if old.parent.name not in (release, running):
-                logger.info(f"Removing the modules of the previous install: {old.parent}")
-                shutil.rmtree(old.parent)
+        for old in previous:
+            logger.info(f"Removing the modules of the previous install: {old}")
+            shutil.rmtree(old)
 
         logger.info(f"Installing modules to {modules}")
         shutil.rmtree(modules, ignore_errors=True)
@@ -237,9 +255,7 @@ def install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
 
     # The secondary entry goes last: without a primary it would be the default.
     (paths.entries / "primary.conf").write_text(primary)
-    (paths.entries / "secondary.conf").write_text(entry_text(
-        f"secondary ({release})", 2, "/secondary/Image", "/secondary/initramfs",
-        "/secondary/dtb", boot["append"]))
+    (paths.entries / "secondary.conf").write_text(secondary)
     os.sync()
     logger.info(f"Installed {release} as the secondary entry. Primary stays the default.")
     logger.info("To remove it, run these in order:")

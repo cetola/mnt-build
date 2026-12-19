@@ -35,7 +35,7 @@ __version__ = "2.3.4"
 
 
 def run_install(print_removal: bool, version: str, build_dir: Optional[Path],
-                localversion_rev: int, kernel: str) -> int:
+                localversion_rev: int, kernel: str, dry_run: bool = False) -> int:
     if print_removal:
         print("\n".join(install.removal_commands()) or "Nothing is installed.")
         return 0
@@ -43,11 +43,12 @@ def run_install(print_removal: bool, version: str, build_dir: Optional[Path],
     config = BuildConfig.create(
         version=version, build_dir=build_dir or install.default_build_dir(),
         localversion_rev=localversion_rev, kernel=kernel)
-    headers = config.output_headers_tar
+    # A build moves its tarballs from the kernel checkout to the build directory.
+    headers = config.build_dir / config.output_headers_tar.name
     if not headers.is_file():
         logger.info(f"No {headers.name} (build --with-headers): installing without headers")
         headers = None
-    install.install(config, config.output_tar, headers, logger)
+    install.install(config, config.build_dir / config.output_tar.name, headers, logger, dry_run=dry_run)
     return 0
 
 
@@ -733,6 +734,10 @@ def build_parser() -> argparse.ArgumentParser:
         help='Print the commands that remove the installed build. Changes nothing.'
     )
     install_parser.add_argument(
+        '--dry-run', action='store_true',
+        help='Run the checks and show what would be written. Changes nothing.'
+    )
+    install_parser.add_argument(
         '--kversion', dest='kernel_version', default=DEFAULT_KERNEL_VERSION,
         help=f'Kernel version of the build (default: {DEFAULT_KERNEL_VERSION}).'
     )
@@ -892,7 +897,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if args.command == 'install':
         return report_errors(run_install, args.remove, args.kernel_version,
-                             args.build_dir, args.localversion_rev, args.kernel)
+                             args.build_dir, args.localversion_rev, args.kernel, args.dry_run)
 
     if args.command == 'uboot':
         if args.list == 'sysimage':
