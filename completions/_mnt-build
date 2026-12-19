@@ -26,7 +26,7 @@ _mnt_build() {
   if (( CURRENT == 2 )); then
     _arguments -s \
       $global_opts \
-      '1:subcommand:(build module setup clean dev-kernel uboot barebox)'
+      '1:subcommand:(build module setup clean dev-kernel install uboot barebox)'
     return
   fi
 
@@ -93,6 +93,15 @@ _mnt_build() {
         '--log[also write output to a log file in the build directory]' \
         '2::action:(add-remotes fetch rebase tag)'
       ;;
+    install)
+      _arguments -s \
+        '--help[show install help]' \
+        '--remove[print the commands that remove the installed build]' \
+        '--kversion=[kernel version of the build]:kversion:' \
+        '--build-dir=[build directory]:directory:_files -/' \
+        '--kernel=[kernel checkout dir under build_dir (default: mnt-linux)]:kernel:' \
+        '--localversion-rev=[kernel localversion revision]:rev:'
+      ;;
     uboot)
       _arguments -s \
         '--help[show uboot help]' \
@@ -117,7 +126,7 @@ _mnt_build() {
         '2::action:(add-remotes fetch status)'
       ;;
     *)
-      _message 'subcommand' 'build module setup clean dev-kernel uboot barebox'
+      _message 'subcommand' 'build module setup clean dev-kernel install uboot barebox'
       ;;
   esac
 }

@@ -27,10 +27,28 @@ from config import (
 from errors import BuildError
 from logging_setup import Colors, log_phase, setup_logging
 from barebox import BareboxManager, print_barebox_table
+import install
 from reform_tools import ensure_reform_tools
 from uboot import UBootManager, print_sysimage_table
 
 __version__ = "2.3.4"
+
+
+def run_install(print_removal: bool, version: str, build_dir: Optional[Path],
+                localversion_rev: int, kernel: str) -> int:
+    if print_removal:
+        print("\n".join(install.removal_commands()) or "Nothing is installed.")
+        return 0
+    logger = setup_logging(None)
+    config = BuildConfig.create(
+        version=version, build_dir=build_dir or install.default_build_dir(),
+        localversion_rev=localversion_rev, kernel=kernel)
+    headers = config.output_headers_tar
+    if not headers.is_file():
+        logger.info(f"No {headers.name} (build --with-headers): installing without headers")
+        headers = None
+    install.install(config, config.output_tar, headers, logger)
+    return 0
 
 
 def run_build(version: str = DEFAULT_KERNEL_VERSION, build_dir: Optional[Path] = None,
@@ -705,6 +723,32 @@ def build_parser() -> argparse.ArgumentParser:
              '(default: console only).'
     )
 
+    install_parser = subparsers.add_parser(
+        'install',
+        help='Install the last arm64 build as a second barebox boot entry on this machine. '
+             'The packaged kernel stays the default.'
+    )
+    install_parser.add_argument(
+        '--remove', action='store_true',
+        help='Print the commands that remove the installed build. Changes nothing.'
+    )
+    install_parser.add_argument(
+        '--kversion', dest='kernel_version', default=DEFAULT_KERNEL_VERSION,
+        help=f'Kernel version of the build (default: {DEFAULT_KERNEL_VERSION}).'
+    )
+    install_parser.add_argument(
+        '--build-dir', type=Path,
+        help="Build directory (default: ~/mnt-build of the user running sudo)"
+    )
+    install_parser.add_argument(
+        '--kernel', default=DEFAULT_KERNEL_DIR,
+        help=f'Kernel checkout dir under build_dir (default: {DEFAULT_KERNEL_DIR}).'
+    )
+    install_parser.add_argument(
+        '--localversion-rev', type=int, default=DEFAULT_LOCALVERSION_REV,
+        help=f'Kernel localversion revision (default: {DEFAULT_LOCALVERSION_REV})'
+    )
+
     uboot_parser = subparsers.add_parser('uboot', help='U-Boot development workflow')
     uboot_parser.add_argument(
         '--list',
@@ -845,6 +889,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                               action=args.action, offline=args.offline, log=args.log,
                               version=args.kversion, source=args.source,
                               localversion_rev=args.localversion_rev, mnt_base=args.mnt_base)
+
+    if args.command == 'install':
+        return report_errors(run_install, args.remove, args.kernel_version,
+                             args.build_dir, args.localversion_rev, args.kernel)
 
     if args.command == 'uboot':
         if args.list == 'sysimage':

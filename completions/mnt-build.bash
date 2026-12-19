@@ -9,14 +9,14 @@ _mnt_build_complete() {
   }
 
   local global_opts="--help --version"
-  local subcommands="build module setup clean dev-kernel uboot barebox"
+  local subcommands="build module setup clean dev-kernel install uboot barebox"
   local sysimages="pocket-reform-system-a311d reform-system-a311d reform-next-system-rk3588 pocket-reform-system-rk3588 reform-system-rk3588 pocket-reform-system-imx8mp reform-system-imx8mp pocket-reform-system-rk3588s pocket-reform-system-spacemitk1"
 
   local subcmd=""
   local i
   for ((i=1; i<${#words[@]}; i++)); do
     case "${words[i]}" in
-      build|module|setup|clean|dev-kernel|uboot|barebox)
+      build|module|setup|clean|dev-kernel|install|uboot|barebox)
         subcmd="${words[i]}"
         break
         ;;
@@ -54,6 +54,19 @@ _mnt_build_complete() {
           ;;
       esac
       mapfile -t COMPREPLY < <(compgen -W "$module_opts" -- "$cur")
+      ;;
+    install)
+      local install_opts="--remove --help --kversion --build-dir --kernel --localversion-rev"
+      case "$prev" in
+        --build-dir)
+          mapfile -t COMPREPLY < <(compgen -d -- "$cur")
+          return 0
+          ;;
+        --kversion|--localversion-rev|--kernel)
+          return 0
+          ;;
+      esac
+      mapfile -t COMPREPLY < <(compgen -W "$install_opts" -- "$cur")
       ;;
     setup)
       local setup_opts="--help --kversion --build-dir --kernel --localversion-rev --shallow-clone"
