@@ -51,7 +51,7 @@ def zsh_words(text: str, commands) -> tuple[set[str], dict[str, set[str]]]:
         found = set()
         if block:
             body = block.group(1).replace("_arguments -s", "")
-            found.update(re.findall(r"(?<![\w-])(--?[a-z][\w-]*)", body))
+            found.update(re.findall(r"(?<![\w-])(--?[A-Za-z][\w-]*)", body))
             for choices in re.findall(r"::action:\(([^)]*)\)", body):
                 found.update(choices.split())
         words[name] = found

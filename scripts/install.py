@@ -85,35 +85,61 @@ def default_build_dir() -> Path:
 
 
 class Privileged:
-    """Runs the commands that need root, printing each one first.
+    """Runs the commands that need root.
 
-    Everything else in this module runs as the calling user. By default every
-    command asks for the sudo password again ('sudo -k'). With keep, sudo asks
-    once and the credentials are dropped when the install ends.
+    Everything else in this module runs as the calling user. By default the
+    root steps are collected, shown as one script and run with a single
+    'sudo -k sh -eu -c': one password, nothing cached, stop at the first
+    failure. The script is passed as an argument, not as a file, so what runs
+    is what was shown. With keep (-F, unsafe), each step is a separate sudo
+    command, sudo asks once, and the credentials are dropped at the end.
+    Without sudo (already root) each step runs as it is called.
     """
 
     def __init__(self, use_sudo: bool, keep: bool = False):
         self.use_sudo = use_sudo
         self.keep = keep
+        self.grouped = use_sudo and not keep
+        self.lines: list[str] = []
 
-    def _run(self, cmd: list[str]) -> None:
-        print(f"  $ {shlex.join(cmd)}", flush=True)
+    def _run(self, cmd: list[str], shown: str | None = None) -> None:
+        shown = shown or shlex.join(cmd)
+        if self.grouped:
+            print("\nThese steps run as root, in one sudo call:", flush=True)
+            print("".join(f"  {line}\n" for line in self.lines), flush=True)
+        else:
+            print(f"  $ {shown}", flush=True)
         try:
             subprocess.run(cmd, check=True)
         except FileNotFoundError:
             raise BuildError(f"{cmd[0]} not found") from None
         except subprocess.CalledProcessError as error:
-            raise BuildError(f"Failed with exit status {error.returncode}: {shlex.join(cmd)}") from None
+            raise BuildError(f"Failed with exit status {error.returncode}: {shown}") from None
 
     def start(self) -> None:
         if self.use_sudo and self.keep:
             self._run(["sudo", "-v"])
 
+    def note(self, text: str) -> None:
+        if self.grouped:
+            self.lines.append(f"# {text}")
+        else:
+            print(f"  # {text}", flush=True)
+
     def run(self, *argv: str | Path) -> None:
         cmd = [str(arg) for arg in argv]
+        if self.grouped:
+            self.lines.append(shlex.join(cmd))
+            return
         if self.use_sudo:
-            cmd = ["sudo", *([] if self.keep else ["-k"]), *cmd]
+            cmd = ["sudo", *cmd]
         self._run(cmd)
+
+    def execute(self) -> None:
+        """Run the collected steps. Does nothing unless they were grouped."""
+        if self.grouped and self.lines:
+            script = "\n".join(self.lines)
+            self._run(["sudo", "-k", "sh", "-eu", "-c", script], "the steps above")
 
     def finish(self) -> None:
         if self.use_sudo and self.keep:
@@ -170,6 +196,26 @@ Edits to extlinux.conf have no effect until you run 'mnt-build install' again.
 """)
     try:
         answer = input("Continue? [y/N] ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        raise BuildError("Aborted. Nothing was changed.")
+
+
+def confirm_cache() -> None:
+    """Warn that cached sudo rights can be used by anything running as this user."""
+    print("""
+WARNING: -F caches your sudo rights. This is unsafe.
+
+While they are cached (sudo's timeout, often 5 minutes), anything running as
+you can use sudo without a password: a modified mnt-build, a script in the
+build directory, another program. The default asks for the password once, for
+one script that is shown first, and caches nothing.
+
+Review scripts/install.py before you continue.
+""")
+    try:
+        answer = input("Cache sudo anyway? [y/N] ")
     except EOFError:
         answer = ""
     if answer.strip().lower() not in ("y", "yes"):
@@ -279,17 +325,19 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
         if headers:
             shutil.move(headers, new_modules / "build")
 
+        if sudo.use_sudo and sudo.keep:
+            confirm_cache()
         sudo.start()
         try:
             for old in previous:
-                logger.info(f"Removing the modules of the previous install: {old}")
-            logger.info(f"Installing modules to {modules}")
+                sudo.note(f"remove the modules of the previous install: {old}")
+            sudo.note(f"install the modules to {modules}")
             sudo.run("rm", "-rf", *previous, modules)
             sudo.run("cp", "-a", "--no-preserve=ownership", new_modules, modules)
             sudo.run("depmod", "-b", paths.depmod_base, release)
 
             sudo.run("install", "-D", "-m", "0644", image, paths.secondary / "Image")
-            logger.info("Building the initramfs")
+            sudo.note("build the initramfs")
             sudo.run("dracut", "-f", paths.secondary / "initramfs", "--kver", release, *DRACUT_ARGS)
 
             sudo.run("install", "-D", "-m", "0755", stage / "helper", paths.helper)
@@ -300,6 +348,7 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
             # The secondary entry goes last: without a primary it would be the default.
             sudo.run("install", "-D", "-m", "0644", stage / "primary.conf", paths.entries / "primary.conf")
             sudo.run("install", "-D", "-m", "0644", stage / "secondary.conf", paths.entries / "secondary.conf")
+            sudo.execute()
         finally:
             sudo.finish()
     os.sync()

@@ -98,7 +98,7 @@ _mnt_build() {
         '--help[show install help]' \
         '--remove[print the commands that remove the installed build]' \
         '--dry-run[show what would be written]' \
-        '--keep-sudo[ask for the sudo password once]' \
+        '(-F --keep-sudo)'{-F,--keep-sudo}'[unsafe: cache the sudo password]' \
         '--kversion=[kernel version of the build]:kversion:' \
         '--build-dir=[build directory]:directory:_files -/' \
         '--kernel=[kernel checkout dir under build_dir (default: mnt-linux)]:kernel:' \

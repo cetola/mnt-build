@@ -740,9 +740,11 @@ def build_parser() -> argparse.ArgumentParser:
         help='Run the checks and show what would be written. Changes nothing.'
     )
     install_parser.add_argument(
-        '--keep-sudo', action='store_true',
-        help='Ask for the sudo password once, not for every command that needs root. '
-             'The credentials are dropped when the install ends.'
+        '-F', '--keep-sudo', action='store_true',
+        help='UNSAFE: run each root step as its own sudo command with the sudo '
+             'password cached, instead of one sudo call for a script shown first. '
+             'Anything running as you can use the cached rights, so review the code '
+             'first. The cache is dropped when the install ends.'
     )
     install_parser.add_argument(
         '--kversion', dest='kernel_version', default=DEFAULT_KERNEL_VERSION,
