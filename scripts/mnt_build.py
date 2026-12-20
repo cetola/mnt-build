@@ -35,7 +35,8 @@ __version__ = "2.3.5"
 
 
 def run_install(print_removal: bool, version: str, build_dir: Optional[Path],
-                localversion_rev: int, kernel: str, dry_run: bool = False) -> int:
+                localversion_rev: int, kernel: str, dry_run: bool = False,
+                keep_sudo: bool = False) -> int:
     if print_removal:
         print("\n".join(install.removal_commands()) or "Nothing is installed.")
         return 0
@@ -48,7 +49,8 @@ def run_install(print_removal: bool, version: str, build_dir: Optional[Path],
     if not headers.is_file():
         logger.info(f"No {headers.name} (build --with-headers): installing without headers")
         headers = None
-    install.install(config, config.build_dir / config.output_tar.name, headers, logger, dry_run=dry_run)
+    install.install(config, config.build_dir / config.output_tar.name, headers, logger,
+                    dry_run=dry_run, keep_sudo=keep_sudo)
     return 0
 
 
@@ -738,12 +740,17 @@ def build_parser() -> argparse.ArgumentParser:
         help='Run the checks and show what would be written. Changes nothing.'
     )
     install_parser.add_argument(
+        '--keep-sudo', action='store_true',
+        help='Ask for the sudo password once, not for every command that needs root. '
+             'The credentials are dropped when the install ends.'
+    )
+    install_parser.add_argument(
         '--kversion', dest='kernel_version', default=DEFAULT_KERNEL_VERSION,
         help=f'Kernel version of the build (default: {DEFAULT_KERNEL_VERSION}).'
     )
     install_parser.add_argument(
         '--build-dir', type=Path,
-        help="Build directory (default: ~/mnt-build of the user running sudo)"
+        help="Build directory (default: ~/mnt-build)"
     )
     install_parser.add_argument(
         '--kernel', default=DEFAULT_KERNEL_DIR,
@@ -897,7 +904,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if args.command == 'install':
         return report_errors(run_install, args.remove, args.kernel_version,
-                             args.build_dir, args.localversion_rev, args.kernel, args.dry_run)
+                             args.build_dir, args.localversion_rev, args.kernel, args.dry_run, args.keep_sudo)
 
     if args.command == 'uboot':
         if args.list == 'sysimage':

@@ -56,7 +56,7 @@ _mnt_build_complete() {
       mapfile -t COMPREPLY < <(compgen -W "$module_opts" -- "$cur")
       ;;
     install)
-      local install_opts="--remove --dry-run --help --kversion --build-dir --kernel --localversion-rev"
+      local install_opts="--remove --dry-run --keep-sudo --help --kversion --build-dir --kernel --localversion-rev"
       case "$prev" in
         --build-dir)
           mapfile -t COMPREPLY < <(compgen -d -- "$cur")

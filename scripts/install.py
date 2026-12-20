@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -78,14 +79,45 @@ class Paths:
 
 
 def default_build_dir() -> Path:
-    """~/mnt-build of the user who ran sudo, not of root."""
+    """~/mnt-build of the user who ran this, or of the user who ran sudo."""
     user = os.environ.get("SUDO_USER", "")
     return Path(os.path.expanduser(f"~{user}")) / "mnt-build"
 
 
-def require_root(root: Path) -> None:
-    if root == Path("/") and os.geteuid() != 0:
-        raise BuildError("Run this with sudo: it writes to /boot and /usr/lib/modules.")
+class Privileged:
+    """Runs the commands that need root, printing each one first.
+
+    Everything else in this module runs as the calling user. By default every
+    command asks for the sudo password again ('sudo -k'). With keep, sudo asks
+    once and the credentials are dropped when the install ends.
+    """
+
+    def __init__(self, use_sudo: bool, keep: bool = False):
+        self.use_sudo = use_sudo
+        self.keep = keep
+
+    def _run(self, cmd: list[str]) -> None:
+        print(f"  $ {shlex.join(cmd)}", flush=True)
+        try:
+            subprocess.run(cmd, check=True)
+        except FileNotFoundError:
+            raise BuildError(f"{cmd[0]} not found") from None
+        except subprocess.CalledProcessError as error:
+            raise BuildError(f"Failed with exit status {error.returncode}: {shlex.join(cmd)}") from None
+
+    def start(self) -> None:
+        if self.use_sudo and self.keep:
+            self._run(["sudo", "-v"])
+
+    def run(self, *argv: str | Path) -> None:
+        cmd = [str(arg) for arg in argv]
+        if self.use_sudo:
+            cmd = ["sudo", *([] if self.keep else ["-k"]), *cmd]
+        self._run(cmd)
+
+    def finish(self) -> None:
+        if self.use_sudo and self.keep:
+            subprocess.run(["sudo", "-k"], check=False)
 
 
 def default_boot(extlinux: Path) -> dict[str, str]:
@@ -152,10 +184,22 @@ def extract(tarball: Path, dest: Path) -> Path:
 
 
 def install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
-            logger, root: Path = Path("/"), dry_run: bool = False) -> None:
-    paths = Paths(root)
-    if not dry_run:
-        require_root(root)
+            logger, root: Path = Path("/"), dry_run: bool = False,
+            keep_sudo: bool = False, use_sudo: bool | None = None) -> None:
+    """Install a build as the secondary entry. Runs as the user; only the writes use sudo."""
+    if use_sudo is None:
+        use_sudo = root == Path("/") and os.geteuid() != 0
+    if use_sudo and not dry_run and not shutil.which("sudo"):
+        raise BuildError("sudo not found. Run this as root instead.")
+    try:
+        _install(config, kernel_tar, headers_tar, logger, Paths(root), root,
+                 dry_run, Privileged(use_sudo, keep_sudo))
+    except PermissionError as error:
+        raise BuildError(f"Cannot access {error.filename}: {error.strerror}") from None
+
+
+def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
+             logger, paths: Paths, root: Path, dry_run: bool, sudo: Privileged) -> None:
     for tool in ("fdtget", "fdtput", "dracut", "depmod"):
         if not shutil.which(tool):
             raise BuildError(f"{tool} not found (fdtget and fdtput are in the dtc package)")
@@ -225,38 +269,41 @@ def install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
 
         confirm_override(paths, primary)
 
-        for old in previous:
-            logger.info(f"Removing the modules of the previous install: {old}")
-            shutil.rmtree(old)
-
-        logger.info(f"Installing modules to {modules}")
-        shutil.rmtree(modules, ignore_errors=True)
-        modules.mkdir(parents=True)
-        (modules / MARK).touch()
-        shutil.copytree(new_modules, modules, symlinks=True, dirs_exist_ok=True)
+        stage = Path(tmp)
+        for name, text in {"helper": REFRESH_SCRIPT.format(compat=compat),
+                           "hook": HOOK.format(fdt=boot["fdt"]),
+                           "primary.conf": primary, "secondary.conf": secondary}.items():
+            (stage / name).write_text(text)
+        # Built here, as the user, so that one copy installs it all.
+        (new_modules / MARK).touch()
         if headers:
-            shutil.copytree(headers, modules / "build", symlinks=True)
-        subprocess.run(["depmod", "-b", str(paths.depmod_base), release], check=True)
+            shutil.move(headers, new_modules / "build")
 
-        for directory in (paths.secondary, paths.entries,
-                          paths.helper.parent, paths.hook.parent):
-            directory.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(image, paths.secondary / "Image")
-        logger.info("Building the initramfs")
-        subprocess.run(["dracut", "-f", str(paths.secondary / "initramfs"),
-                        "--kver", release, *DRACUT_ARGS], check=True)
+        sudo.start()
+        try:
+            for old in previous:
+                logger.info(f"Removing the modules of the previous install: {old}")
+            logger.info(f"Installing modules to {modules}")
+            sudo.run("rm", "-rf", *previous, modules)
+            sudo.run("cp", "-a", "--no-preserve=ownership", new_modules, modules)
+            sudo.run("depmod", "-b", paths.depmod_base, release)
 
-        paths.helper.write_text(REFRESH_SCRIPT.format(compat=compat))
-        paths.helper.chmod(0o755)
-        for source, target in ((paths.boot / boot["fdt"][1:], paths.boot / "primary.dtb"),
-                               (dtb, paths.secondary / "dtb")):
-            subprocess.run([str(paths.helper), str(source), str(target)], check=True)
-        paths.hook.write_text(HOOK.format(fdt=boot["fdt"]))
+            sudo.run("install", "-D", "-m", "0644", image, paths.secondary / "Image")
+            logger.info("Building the initramfs")
+            sudo.run("dracut", "-f", paths.secondary / "initramfs", "--kver", release, *DRACUT_ARGS)
 
-    # The secondary entry goes last: without a primary it would be the default.
-    (paths.entries / "primary.conf").write_text(primary)
-    (paths.entries / "secondary.conf").write_text(secondary)
+            sudo.run("install", "-D", "-m", "0755", stage / "helper", paths.helper)
+            sudo.run(paths.helper, paths.boot / boot["fdt"][1:], paths.boot / "primary.dtb")
+            sudo.run(paths.helper, dtb, paths.secondary / "dtb")
+            sudo.run("install", "-D", "-m", "0644", stage / "hook", paths.hook)
+
+            # The secondary entry goes last: without a primary it would be the default.
+            sudo.run("install", "-D", "-m", "0644", stage / "primary.conf", paths.entries / "primary.conf")
+            sudo.run("install", "-D", "-m", "0644", stage / "secondary.conf", paths.entries / "secondary.conf")
+        finally:
+            sudo.finish()
     os.sync()
+
     logger.info(f"Installed {release} as the secondary entry. Primary stays the default.")
     logger.info("To remove it, run these in order:")
     print("\n".join(removal_commands(root)))
