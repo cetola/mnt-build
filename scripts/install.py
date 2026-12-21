@@ -94,6 +94,15 @@ def layout(root: Path) -> Paths:
     return Paths(root, rooted=root == Path("/") and not os.path.ismount("/boot"))
 
 
+def owner(modules: Path) -> str | None:
+    """The package that owns this modules directory, if pacman is here and knows it."""
+    if not shutil.which("pacman"):
+        return None
+    result = subprocess.run(["pacman", "-Qqo", str(modules / "modules.dep")],
+                            capture_output=True, text=True)
+    return result.stdout.strip() or None
+
+
 def default_build_dir() -> Path:
     """~/mnt-build of the user who ran this, or of the user who ran sudo."""
     user = os.environ.get("SUDO_USER", "")
@@ -292,6 +301,10 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
     modules = paths.modules / release
     if modules.exists() and not (modules / MARK).exists():
         raise BuildError(f"{modules} exists and was not installed by this command")
+    package = owner(modules) if modules.exists() else None
+    if package:
+        raise BuildError(f"{modules} belongs to the package {package}. Build another "
+                         f"release (a different localversion) or remove the package first.")
 
     with tempfile.TemporaryDirectory(dir=paths.tmp, prefix="secondary.") as tmp:
         work = extract(kernel_tar, Path(tmp) / "kernel")
@@ -317,8 +330,15 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
             logger.warning(f"Not in this build, so not in the initramfs: {', '.join(absent)}")
 
         running = os.uname().release
-        previous = [mark.parent for mark in paths.modules.glob(f"*/{MARK}")
-                    if mark.parent.name not in (release, running)]
+        previous = []
+        for mark in paths.modules.glob(f"*/{MARK}"):
+            if mark.parent.name in (release, running):
+                continue
+            package = owner(mark.parent)
+            if package:
+                logger.warning(f"Keeping {mark.parent}: it belongs to the package {package}")
+            else:
+                previous.append(mark.parent)
         secondary = entry_text(f"secondary ({release})", 2, pre + "/secondary/Image",
                                pre + "/secondary/initramfs", pre + "/secondary/dtb",
                                boot["append"])
@@ -378,7 +398,8 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
     os.sync()
 
     logger.info(f"Installed {release} as the secondary entry. Primary stays the default.")
-    logger.info("To remove it, run these in order:")
+    logger.info("To remove it, run these in order. Run them before installing the same "
+                "release from a package:")
     print("\n".join(removal_commands(root)))
 
 
