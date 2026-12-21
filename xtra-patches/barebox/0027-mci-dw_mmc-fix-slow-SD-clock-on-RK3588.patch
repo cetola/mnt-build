@@ -1,0 +1,81 @@
+From 7da1650a0d6a57e7acbcbcb588667618d41729e4 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 21 Dec 2026 06:41:12 -0800
+Subject: [PATCH] mci: dw_mmc: fix slow SD clock on RK3588
+
+RK3588 halves the ciu clock before the card divider, so SD ran at
+about 6 MHz instead of 20 MHz. Set ciu to suit the requested bus
+clock and account for the halving.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/mci/dw_mmc.c | 24 +++++++++++++++++++++++-
+ 1 file changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mci/dw_mmc.c b/drivers/mci/dw_mmc.c
+index 9944693d01..e51a16d86b 100644
+--- a/drivers/mci/dw_mmc.c
++++ b/drivers/mci/dw_mmc.c
+@@ -34,6 +34,7 @@ struct dwmci_host {
+ 	struct dwmci_idmac *idmac;
+ 	u32 clkrate;
+ 	int ciu_div;
++	int clkgen_div;
+ 	u32 fifoth_val;
+ 	u32 pwren_value;
+ 	dma_addr_t idmac_dma;
+@@ -467,6 +468,19 @@ static int dwmci_setup_bus(struct dwmci_host *host, uint32_t freq)
+ 	return 0;
+ }
+ 
++static void dwmci_update_clkrate(struct dwmci_host *host, uint32_t freq)
++{
++	unsigned long want = (unsigned long)freq * host->ciu_div * host->clkgen_div;
++	int ret;
++
++	ret = clk_set_rate(host->clk_ciu, want);
++	if (ret)
++		dev_warn(host->mci.hw_dev, "cannot set ciu clock to %lu Hz: %pe\n",
++			 want, ERR_PTR(ret));
++
++	host->clkrate = clk_get_rate(host->clk_ciu) / host->clkgen_div;
++}
++
+ static void dwmci_set_ios(struct mci_host *mci, struct mci_ios *ios)
+ {
+ 	struct dwmci_host *host = to_dwmci_host(mci);
+@@ -474,8 +488,11 @@ static void dwmci_set_ios(struct mci_host *mci, struct mci_ios *ios)
+ 
+ 	dev_dbg(host->mci.hw_dev, "Buswidth = %d, clock: %d\n", ios->bus_width, ios->clock);
+ 
+-	if (ios->clock)
++	if (ios->clock) {
++		if (host->clkgen_div)
++			dwmci_update_clkrate(host, ios->clock);
+ 		dwmci_setup_bus(host, ios->clock);
++	}
+ 
+ 	switch (ios->bus_width) {
+ 	case MMC_BUS_WIDTH_8:
+@@ -617,6 +634,9 @@ static int dw_mmc_probe(struct device *dev)
+ 	/* divider is 0 based in pdata and 1 based in our private struct */
+ 	host->ciu_div++;
+ 
++	if (of_device_is_compatible(dev->of_node, "rockchip,rk3588-dw-mshc"))
++		host->clkgen_div = 2;
++
+ 	if (of_device_is_compatible(dev->of_node,
+ 				    "rockchip,rk2928-dw-mshc"))
+ 		host->pwren_value = 0;
+@@ -628,6 +648,8 @@ static int dw_mmc_probe(struct device *dev)
+ 				     &host->clkrate);
+ 	if (!host->clkrate)
+ 		host->clkrate = clk_get_rate(host->clk_ciu);
++	if (host->clkgen_div)
++		host->clkrate /= host->clkgen_div;
+ 
+ 	host->mci.f_min = host->clkrate / 510 / host->ciu_div;
+ 	if (host->mci.f_min < 200000)
+-- 
+2.43.0
+
