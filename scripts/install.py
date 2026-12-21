@@ -30,6 +30,11 @@ DRACUT_ARGS = [
     "--add-drivers", "nvme nvme_core nvme_keyring nvme_auth",
 ]
 
+# The display and its panel come up from the initramfs, not after the root
+# filesystem is mounted (about 7 s later). dracut adds their dependencies.
+DISPLAY_DRIVERS = ["rockchipdrm", "panel-mnt-pocket-reform", "mnt-sc",
+                   "phy-rockchip-samsung-hdptx"]
+
 REFRESH_SCRIPT = """#!/bin/sh
 # Written by mnt-build. barebox ignores a loader entry whose DTB lacks its own
 # compatible string.
@@ -66,9 +71,16 @@ options    {options}
 
 
 class Paths:
-    def __init__(self, root: Path):
+    """Where things go. With rooted, /boot is a plain directory of the root filesystem.
+
+    barebox then reads the entries from loader/entries at the top of that filesystem,
+    so the entries sit there and their paths start with /boot.
+    """
+
+    def __init__(self, root: Path, rooted: bool = False):
         self.boot = root / "boot"
-        self.entries = self.boot / "loader/entries"
+        self.prefix = "/boot" if rooted else ""
+        self.entries = (root if rooted else self.boot) / "loader/entries"
         self.secondary = self.boot / "secondary"
         self.modules = root / "usr/lib/modules"
         self.depmod_base = root / "usr"
@@ -76,6 +88,10 @@ class Paths:
         self.hook = root / "etc/pacman.d/hooks/zz-primary-dtb.hook"
         self.devicetree = root / "proc/device-tree"
         self.tmp = root / "var/tmp"
+
+
+def layout(root: Path) -> Paths:
+    return Paths(root, rooted=root == Path("/") and not os.path.ismount("/boot"))
 
 
 def default_build_dir() -> Path:
@@ -238,7 +254,7 @@ def install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
     if use_sudo and not dry_run and not shutil.which("sudo"):
         raise BuildError("sudo not found. Run this as root instead.")
     try:
-        _install(config, kernel_tar, headers_tar, logger, Paths(root), root,
+        _install(config, kernel_tar, headers_tar, logger, layout(root), root,
                  dry_run, Privileged(use_sudo, keep_sudo))
     except PermissionError as error:
         raise BuildError(f"Cannot access {error.filename}: {error.strerror}") from None
@@ -257,8 +273,6 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
     if not (paths.devicetree / "chosen/barebox-version").exists():
         raise BuildError("This system was not booted by barebox.")
     dtb_name, compat = MACHINES[model]
-    if root == Path("/") and not os.path.ismount("/boot"):
-        raise BuildError("/boot is not mounted")
     boot = default_boot(paths.boot / "extlinux/extlinux.conf")
     for key in ("kernel", "initrd", "fdt"):
         if key in boot and not (paths.boot / boot[key][1:]).exists():
@@ -267,8 +281,10 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
                      if p.name not in ("primary.conf", "secondary.conf"))
     if foreign:
         raise BuildError(f"{paths.entries} already has other entries: {', '.join(foreign)}")
-    primary = entry_text("primary (packaged kernel)", 1, boot["kernel"],
-                         boot.get("initrd"), "/primary.dtb", boot["append"])
+    pre = paths.prefix
+    primary = entry_text("primary (packaged kernel)", 1, pre + boot["kernel"],
+                         pre + boot["initrd"] if "initrd" in boot else None,
+                         pre + "/primary.dtb", boot["append"])
     if not kernel_tar.is_file():
         raise BuildError(f"Kernel tarball not found: {kernel_tar}")
 
@@ -294,11 +310,18 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
             if f'"{release}"' not in utsrelease.read_text():
                 raise BuildError(f"{headers_tar.name} does not match {release}")
 
+        absent = [name for name in DISPLAY_DRIVERS
+                  if not any(new_modules.rglob(f"{name}.ko*")) and
+                  not any(new_modules.rglob(f"{name.replace('-', '_')}.ko*"))]
+        if absent:
+            logger.warning(f"Not in this build, so not in the initramfs: {', '.join(absent)}")
+
         running = os.uname().release
         previous = [mark.parent for mark in paths.modules.glob(f"*/{MARK}")
                     if mark.parent.name not in (release, running)]
-        secondary = entry_text(f"secondary ({release})", 2, "/secondary/Image",
-                               "/secondary/initramfs", "/secondary/dtb", boot["append"])
+        secondary = entry_text(f"secondary ({release})", 2, pre + "/secondary/Image",
+                               pre + "/secondary/initramfs", pre + "/secondary/dtb",
+                               boot["append"])
         if dry_run:
             written = [f"{modules}/" + (" (with headers)" if headers else ""),
                        paths.secondary / "Image", paths.secondary / "initramfs",
@@ -338,7 +361,8 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
 
             sudo.run("install", "-D", "-m", "0644", image, paths.secondary / "Image")
             sudo.note("build the initramfs")
-            sudo.run("dracut", "-f", paths.secondary / "initramfs", "--kver", release, *DRACUT_ARGS)
+            sudo.run("dracut", "-f", paths.secondary / "initramfs", "--kver", release,
+                     *DRACUT_ARGS, "--add-drivers", " ".join(DISPLAY_DRIVERS))
 
             sudo.run("install", "-D", "-m", "0755", stage / "helper", paths.helper)
             sudo.run(paths.helper, paths.boot / boot["fdt"][1:], paths.boot / "primary.dtb")
@@ -360,7 +384,7 @@ def _install(config: BuildConfig, kernel_tar: Path, headers_tar: Path | None,
 
 def removal_commands(root: Path = Path("/")) -> list[str]:
     """Commands that undo install(). Empty if nothing is installed."""
-    paths = Paths(root)
+    paths = layout(root)
     modules = sorted(mark.parent for mark in paths.modules.glob(f"*/{MARK}"))
     if not modules and not (paths.entries / "secondary.conf").exists():
         return []
