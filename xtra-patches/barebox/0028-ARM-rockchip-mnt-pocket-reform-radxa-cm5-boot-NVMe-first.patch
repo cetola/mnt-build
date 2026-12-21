@@ -1,0 +1,34 @@
+From bf8180d3dcbee95c21265e76f88c4afcc494cee6 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 21 Dec 2026 06:48:43 -0800
+Subject: [PATCH] ARM: rockchip: mnt-pocket-reform-radxa-cm5: boot NVMe first
+
+Loading from NVMe is much faster than from SD. The SD card remains
+the fallback when NVMe has nothing bootable.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ .../init/bootsource                                   | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-pocket-reform-radxa-cm5/init/bootsource
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-pocket-reform-radxa-cm5/init/bootsource b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-pocket-reform-radxa-cm5/init/bootsource
+new file mode 100644
+index 0000000000..c63ced58c3
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-pocket-reform-radxa-cm5/init/bootsource
+@@ -0,0 +1,11 @@
++#!/bin/sh
++# Try the NVMe root first. The SD card stays in the list as the fallback.
++#
++# A source with nothing bootable is skipped, so the order falls through to the
++# SD card when the NVMe is missing or has no entry.
++
++if [ -n "$nv.boot.default" ]; then
++	exit
++fi
++
++global.boot.default="efibootmgr nvme0n1.0 bootsource storage.builtin.nonbootsource storage.removable.nonbootsource"
+-- 
+2.43.0
+
