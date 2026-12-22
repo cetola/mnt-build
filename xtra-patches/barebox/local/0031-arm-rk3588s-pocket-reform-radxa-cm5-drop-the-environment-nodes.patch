@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Tue, 22 Dec 2026 07:35:28 -0800
+Subject: [PATCH] arm: rk3588s: pocket-reform-radxa-cm5: drop the environment
+ nodes
+
+device-path points at the whole SD card or eMMC, not at a partition.
+saveenv, or a changed nv variable, writes the environment to the start
+of the disk and overwrites the partition table.
+
+The RCORE boards have no environment nodes either.
+---
+ arch/arm/dts/rk3588s-mnt-pocket-reform-radxa-cm5.dts | 12 ------------
+ 1 file changed, 12 deletions(-)
+
+diff --git a/arch/arm/dts/rk3588s-mnt-pocket-reform-radxa-cm5.dts b/arch/arm/dts/rk3588s-mnt-pocket-reform-radxa-cm5.dts
+index 27ccf8ee1d..b25a4091ca 100644
+--- a/arch/arm/dts/rk3588s-mnt-pocket-reform-radxa-cm5.dts
++++ b/arch/arm/dts/rk3588s-mnt-pocket-reform-radxa-cm5.dts
+@@ -30,18 +30,6 @@ chosen {
+ 
+ 		barebox,bootsource-mmc0 = &sdhci;
+ 		barebox,bootsource-mmc1 = &sdmmc;
+-
+-		environment-sd {
+-			compatible = "barebox,environment";
+-			device-path = &sdmmc;
+-			status = "disabled";
+-		};
+-
+-		environment-emmc {
+-			compatible = "barebox,environment";
+-			device-path = &sdhci;
+-			status = "disabled";
+-		};
+ 	};
+ 
+ 	vcc5v0_sys: vcc5v0-sys {

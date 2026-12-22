@@ -122,8 +122,12 @@ _mnt_build_complete() {
       mapfile -t COMPREPLY < <(compgen -W "$uboot_opts" -- "$cur")
       ;;
     barebox)
-      local barebox_opts="add-remotes fetch status --verbose --help --list --sysimage --dry-run --menuconfig --clean"
+      local barebox_opts="add-remotes fetch status boot-setup --kernel-loc --verbose --help --list --sysimage --dry-run --menuconfig --clean"
       case "$prev" in
+        --kernel-loc)
+          mapfile -t COMPREPLY < <(compgen -W "sd nvme" -- "$cur")
+          return 0
+          ;;
         --list)
           mapfile -t COMPREPLY < <(compgen -W "sysimage" -- "$cur")
           return 0

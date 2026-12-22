@@ -27,6 +27,7 @@ from config import (
 from errors import BuildError
 from logging_setup import Colors, log_phase, setup_logging
 from barebox import BareboxManager, print_barebox_table
+from boot_setup import boot_setup
 import install
 from reform_tools import ensure_reform_tools
 from uboot import UBootManager, print_sysimage_table
@@ -805,14 +806,21 @@ def build_parser() -> argparse.ArgumentParser:
     barebox_parser.add_argument(
         'action',
         nargs='?',
-        choices=['add-remotes', 'fetch', 'status'],
+        choices=['add-remotes', 'fetch', 'status', 'boot-setup'],
         help='add-remotes: add any remote listed under "barebox" in remotes.json '
              'that the checkout lacks (nothing is fetched). '
              'fetch: fetch the latest from every remote in the checkout, and the '
              'tags from origin. '
              'status: how far the pinned release is behind upstream and which '
              'xtra-patches upstream lacks (--verbose lists each one). '
-             'All need the checkout that --dry-run creates.'
+             'These need the checkout that --dry-run creates. '
+             'boot-setup: show where barebox gets the kernel from on this machine, '
+             'or change it with --kernel-loc.'
+    )
+    barebox_parser.add_argument(
+        '--kernel-loc',
+        choices=['sd', 'nvme'],
+        help='With boot-setup, the disk barebox tries first. The other one is the fallback.'
     )
     barebox_parser.add_argument(
         '--list',
@@ -833,7 +841,8 @@ def build_parser() -> argparse.ArgumentParser:
     barebox_parser.add_argument(
         '--dry-run',
         action='store_true',
-        help='Clone barebox repo, checkout tag, apply patches — stop before building'
+        help='Clone barebox repo, checkout tag, apply patches — stop before building. '
+             'With boot-setup, run the checks and change nothing.'
     )
     barebox_parser.add_argument(
         '--menuconfig',
@@ -916,6 +925,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         ], uboot.build, "e.g. --list sysimage or --sysimage <name> --dry-run")
 
     if args.command == 'barebox':
+        if args.kernel_loc and args.action != 'boot-setup':
+            parser.error("--kernel-loc only works with mnt-build barebox boot-setup")
+        if args.action == 'boot-setup':
+            return report_errors(boot_setup, args.kernel_loc, args.dry_run)
         barebox = BareboxManager(Path(__file__).parent.parent)
         if args.action == 'status':
             return report_errors(barebox.status, args.sysimage, args.verbose)

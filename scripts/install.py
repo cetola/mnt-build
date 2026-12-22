@@ -171,10 +171,11 @@ class Privileged:
             subprocess.run(["sudo", "-k"], check=False)
 
 
-def default_boot(extlinux: Path) -> dict[str, str]:
+def default_boot(extlinux: Path, folder: str = "/extlinux") -> dict[str, str]:
     """kernel, initrd, fdt and append of the DEFAULT label, read as barebox does.
 
-    Paths are made absolute within the /boot partition.
+    Paths are made absolute within the partition. folder is where extlinux.conf
+    sits in it.
     """
     default, label, entry = None, None, {}
     for line in extlinux.read_text().splitlines():
@@ -192,8 +193,8 @@ def default_boot(extlinux: Path) -> dict[str, str]:
     missing = [k.upper() for k in ("kernel", "fdt", "append") if k not in entry]
     if missing:
         raise BuildError(f"The default entry of {extlinux} has no {', '.join(missing)}")
-    fdtdir = entry.get("fdtdir", "/extlinux")
-    for key, base in (("kernel", "/extlinux"), ("initrd", "/extlinux"), ("fdt", fdtdir)):
+    fdtdir = entry.get("fdtdir", folder)
+    for key, base in (("kernel", folder), ("initrd", folder), ("fdt", fdtdir)):
         if key in entry:
             entry[key] = os.path.normpath(os.path.join("/", base, entry[key]))
     return entry

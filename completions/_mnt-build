@@ -124,7 +124,8 @@ _mnt_build() {
         '--dry-run[clone repo, checkout tag, apply patches]' \
         '--menuconfig[run make menuconfig in the barebox checkout]' \
         '--clean[remove the barebox checkout entirely]' \
-        '2::action:(add-remotes fetch status)'
+        '--kernel-loc=[with boot-setup, the disk barebox tries first]:disk:(sd nvme)' \
+        '2::action:(add-remotes fetch status boot-setup)'
       ;;
     *)
       _message 'subcommand' 'build module setup clean dev-kernel install uboot barebox'

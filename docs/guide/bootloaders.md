@@ -27,6 +27,31 @@ The differences worth knowing:
 
 See `./mnt-build uboot --help` and `./mnt-build barebox --help` for all options.
 
+## Booting from NVMe with barebox
+
+This applies to every RK3588 and RK3588S image built with barebox. An image on an SD card boots the kernel and the root filesystem from that card. If the card has nothing bootable, barebox tries the first NVMe partition.
+
+Loading the kernel from NVMe is much faster. Run this on the machine to see or change where barebox looks first:
+
+```bash
+./mnt-build barebox boot-setup                              # show what each disk would boot
+./mnt-build barebox boot-setup --kernel-loc nvme --dry-run  # run the checks, change nothing
+./mnt-build barebox boot-setup --kernel-loc nvme            # NVMe first, SD card as the fallback
+./mnt-build barebox boot-setup --kernel-loc sd              # SD card first, NVMe as the fallback
+```
+
+It creates or deletes one file, `boot-from-nvme`, on the first partition of the SD card. Before that it checks that the disk has a boot entry, that its files exist, and that the root filesystem has the modules for that kernel. It copies no kernel and does not change `root=`. If a partition is not mounted, run the command with `sudo`.
+
+The kernel must be on the first NVMe partition. That can be a boot partition, or a root filesystem with a `/boot` folder. For the second kind use `loader/entries/*.conf` at the top of the filesystem, with paths that start with `/boot`. barebox stays on the SD card, so leave the card in.
+
+A barebox built before this switch existed ignores the file.
+
+Our images find their partitions by the labels `ROOT` and `BOOT`. If you write an image to NVMe as well, both disks have the same labels. Give the NVMe partitions other labels, and use those in its `extlinux.conf` and `/etc/fstab`.
+
+To boot the SD card once, press the spacebar to stop barebox and run `boot mmc1.0`. For NVMe, run `boot nvme0n1.0`.
+
+U-Boot ignores the switch file.
+
 ## FSBL
 
 If you only need bootloader artifacts (without generating a full OS image), use `scripts/build-fsbl.sh`. It fetches a prebuilt bootloader or builds one from source for a target `--sysimage`, then prints the exact flash offsets (`seek`/`skip`) and `dd` command to use for SD.

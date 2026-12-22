@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Tue, 22 Dec 2026 09:28:14 -0800
+Subject: [PATCH] ARM: rockchip: mnt-reform2-rk3588: boot NVMe after SD, or
+ first on request
+
+The default order finds no extlinux.conf on NVMe, because the extlinux
+scanner cannot scan a whole disk. Name the first NVMe partition, so that
+NVMe is the fallback when the boot source has nothing bootable.
+
+Loading from NVMe is much faster than from SD, so try it first when the
+first partition of the SD card holds a file named boot-from-nvme. Linux
+can create and remove that file. The boot source is then the fallback.
+
+This applies to all boards that share this environment.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ .../defaultenv-mnt-reform2-rk3588/init/bootsource   | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/bootsource b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/bootsource
+index 5d35f6fb49..c3965e968d 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/bootsource
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/bootsource
+@@ -1,8 +1,17 @@
+ #!/bin/sh
++# Boot the boot source, then NVMe. A file named boot-from-nvme on the first
++# partition of the SD card puts NVMe first.
+ 
+ if [ -n "$nv.boot.default" ]; then
+ 	exit
+ fi
+ 
+-# Same as default, without "net"
+-global.boot.default="efibootmgr bootsource storage.builtin.nonbootsource storage.removable.nonbootsource"
++order="bootsource nvme0n1.0"
++
++detect mmc1
++if [ -e /mnt/mmc1.0/boot-from-nvme ]; then
++	order="nvme0n1.0 bootsource"
++fi
++
++# Same as default, with NVMe and without "net"
++global.boot.default="efibootmgr $order storage.builtin.nonbootsource storage.removable.nonbootsource"
