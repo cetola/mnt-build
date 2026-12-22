@@ -1,0 +1,100 @@
+From 25c1b266212b737b6a0736a72a5403cba413c1cb Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Tue, 22 Dec 2026 05:45:17 +0000
+Subject: [PATCH 31/34] video: simplefb: fill in a framebuffer node from the
+ device tree
+
+The kernel switches off clocks and power domains that no driver uses about
+0.2 s into boot. The simple-framebuffer node does not list any, so the
+display goes dark long before the real driver loads.
+
+The binding advises device trees to carry a disabled node in /chosen that
+lists these resources. Use such a node when there is one, and create
+/framebuffer only when there is not.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/video/simplefb-fixup.c | 50 ++++++++++++++++++++++++++--------
+ 1 file changed, 38 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/video/simplefb-fixup.c b/drivers/video/simplefb-fixup.c
+index 6941316318..81e99f4908 100644
+--- a/drivers/video/simplefb-fixup.c
++++ b/drivers/video/simplefb-fixup.c
+@@ -73,6 +73,28 @@ static const struct simplefb_format *simplefb_find_mode(const struct fb_info *fb
+ 	return NULL;
+ }
+ 
++/*
++ * A device tree can carry a disabled simple-framebuffer node in /chosen that
++ * already lists the clocks and power domains the display needs. The binding
++ * asks the firmware to fill in the mode and enable it.
++ */
++static struct device_node *simplefb_find_prefilled(struct device_node *root)
++{
++	struct device_node *chosen, *node;
++
++	chosen = of_get_child_by_name(root, "chosen");
++	if (!chosen)
++		return NULL;
++
++	for_each_child_of_node(chosen, node) {
++		if (of_device_is_compatible(node, "simple-framebuffer") &&
++		    !of_device_is_available(node))
++			return node;
++	}
++
++	return NULL;
++}
++
+ static int simplefb_create_node(struct device_node *root,
+ 				const struct fb_info *fbi, const char *format,
+ 				bool set_stdout_path)
+@@ -83,23 +105,27 @@ static int simplefb_create_node(struct device_node *root,
+ 	int addr_cells = 2, size_cells = 1, ret;
+ 	struct resource res = { };
+ 
+-	of_property_read_u32(root, "#address-cells", &addr_cells);
+-	of_property_read_u32(root, "#size-cells", &size_cells);
++	node = simplefb_find_prefilled(root);
++
++	of_property_read_u32(node ? node->parent : root, "#address-cells", &addr_cells);
++	of_property_read_u32(node ? node->parent : root, "#size-cells", &size_cells);
+ 
+ 	if ((addr_cells + size_cells) > 4)
+ 		return -EINVAL;
+ 
+-	node = of_create_node(root, "/framebuffer");
+-	if (!node)
+-		return -ENOMEM;
++	if (!node) {
++		node = of_create_node(root, "/framebuffer");
++		if (!node)
++			return -ENOMEM;
+ 
+-	ret = of_property_write_string(node, "status", "disabled");
+-	if (ret < 0)
+-		return ret;
++		ret = of_property_write_string(node, "status", "disabled");
++		if (ret < 0)
++			return ret;
+ 
+-	ret = of_property_write_string(node, "compatible", "simple-framebuffer");
+-	if (ret)
+-		return ret;
++		ret = of_property_write_string(node, "compatible", "simple-framebuffer");
++		if (ret)
++			return ret;
++	}
+ 
+ 	screen_base = virt_to_phys(fbi->screen_base);
+ 
+@@ -152,7 +178,7 @@ static int simplefb_create_node(struct device_node *root,
+ 		if (!chosen)
+ 			return -ENOMEM;
+ 
+-		of_property_write_string(chosen, "stdout-path", "/framebuffer");
++		of_property_write_string(chosen, "stdout-path", node->full_name);
+ 	}
+ 
+ 	return 0;

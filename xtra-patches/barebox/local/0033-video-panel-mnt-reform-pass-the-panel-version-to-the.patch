@@ -1,0 +1,55 @@
+From 99d7ce30bd2083cf97888566479b84dda5b10f7f Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Tue, 22 Dec 2026 05:45:18 +0000
+Subject: [PATCH 33/34] video: panel-mnt-reform: pass the panel version to the
+ kernel
+
+The kernel driver starts with the v2 mode, reads the version, and then has
+to start a v1 panel a second time. Put the version that barebox has read
+in the panel node as mntre,panel-version.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/video/panel-mnt-reform.c | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/video/panel-mnt-reform.c b/drivers/video/panel-mnt-reform.c
+index 1a7f684d01..b8dc8ab98f 100644
+--- a/drivers/video/panel-mnt-reform.c
++++ b/drivers/video/panel-mnt-reform.c
+@@ -655,6 +655,26 @@ static int jdi_ioctl(struct vpl *vpl, unsigned int port,
+ 	}
+ }
+ 
++/*
++ * Tell the kernel which panel this is. It can only read that from a panel that
++ * is powered up, which is too late to pick the right mode the first time.
++ */
++static int jdi_panel_of_fixup(struct device_node *root, void *ctx)
++{
++	struct jdi_panel *jdi = ctx;
++	struct device_node *node;
++
++	if (!jdi->panel_version)
++		return 0;
++
++	node = of_find_compatible_node(root, NULL, "jdi,lt070me05000");
++	if (!node)
++		return 0;
++
++	return of_property_write_u32(node, "mntre,panel-version",
++				     jdi->panel_version);
++}
++
+ static int jdi_panel_probe(struct mipi_dsi_device *dsi)
+ {
+ 	struct device *dev = &dsi->dev;
+@@ -703,7 +723,7 @@ static int jdi_panel_probe(struct mipi_dsi_device *dsi)
+ 		return ret;
+ 	}
+ 
+-	return 0;
++	return of_register_fixup(jdi_panel_of_fixup, jdi);
+ }
+ 
+ static struct mipi_dsi_driver jdi_panel_driver = {

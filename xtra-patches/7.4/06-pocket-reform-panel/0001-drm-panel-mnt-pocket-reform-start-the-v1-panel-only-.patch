@@ -1,0 +1,58 @@
+From 8d7129dc2d4e8ef72622767dd9694a4bd00d46b0 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Tue, 22 Dec 2026 05:48:53 +0000
+Subject: [PATCH 1/2] drm/panel: mnt-pocket-reform: start the v1 panel only
+ once
+
+The driver resets the panel at probe and offers the v2 mode until it has
+read the panel version. A v1 panel stays dark on the first start after
+that reset. It only lights up because the mode then changes and DRM starts
+the panel again, about 1.8 s later.
+
+When the bootloader says in mntre,panel-version that this is a v1 panel,
+offer the right mode from the start and do not reset the panel at probe.
+Nothing changes for a v2 panel, or when the property is missing.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/gpu/drm/panel/panel-mnt-pocket-reform.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-mnt-pocket-reform.c b/drivers/gpu/drm/panel/panel-mnt-pocket-reform.c
+index 39f2620..dc5be53 100644
+--- a/drivers/gpu/drm/panel/panel-mnt-pocket-reform.c
++++ b/drivers/gpu/drm/panel/panel-mnt-pocket-reform.c
+@@ -35,7 +35,7 @@ struct jdi_panel {
+ 
+ 	bool prepared;
+ 	bool enabled;
+-	int panel_version;
++	u32 panel_version;
+ };
+ 
+ static ssize_t panel_version_attr_show(struct device *dev, struct device_attribute *attr, char *buf) {
+@@ -811,7 +811,10 @@ static int jdi_panel_add(struct jdi_panel *jdi)
+ 			       "cannot get (optional) enable-gpio %d\n", ret);
+ 
+ 	for (int i = 0; i < 10; i++) {
+-		jdi->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++		// panel v1 stays dark on the first power on after a reset
++		jdi->reset_gpio = devm_gpiod_get(dev, "reset",
++						 jdi->panel_version == 1 ?
++						 GPIOD_OUT_LOW : GPIOD_OUT_HIGH);
+ 		if (!IS_ERR(jdi->reset_gpio)) break;
+ 		msleep(100);
+ 	}
+@@ -874,6 +877,12 @@ static int jdi_panel_probe(struct mipi_dsi_device *dsi)
+ 	mipi_dsi_set_drvdata(dsi, jdi);
+ 	jdi->dsi = dsi;
+ 	jdi->panel_version = 0;
++	// The bootloader may have found a v1 panel. Otherwise we read the
++	// version in the first prepare, after the mode has been picked.
++	of_property_read_u32(dsi->dev.of_node, "mntre,panel-version",
++			     &jdi->panel_version);
++	if (jdi->panel_version != 1)
++		jdi->panel_version = 0;
+ 	jdi->enabled = false;
+ 	jdi->prepared = false;
+ 

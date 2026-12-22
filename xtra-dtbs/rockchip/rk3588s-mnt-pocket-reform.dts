@@ -27,7 +27,25 @@
 	};
 
 	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
 		stdout-path = "serial2:1500000n8";
+
+		framebuffer {
+			compatible = "simple-framebuffer";
+			clocks = <&cru ACLK_VOP>,
+				 <&cru HCLK_VOP>,
+				 <&cru DCLK_VOP2>,
+				 <&cru PCLK_VOP_ROOT>,
+				 <&cru PCLK_DSIHOST1>,
+				 <&cru CLK_DSIHOST1>,
+				 <&cru PCLK_MIPI_DCPHY1>,
+				 <&cru CLK_USBDPPHY_MIPIDCPPHY_REF>;
+			power-domains = <&power RK3588_PD_VOP>;
+			status = "disabled";
+		};
 	};
 
 	/*

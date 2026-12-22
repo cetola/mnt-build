@@ -1,0 +1,26 @@
+From 1f6be6b2c8e1ed584c7772d5b620f3b1782dbd33 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Tue, 22 Dec 2026 05:46:53 +0000
+Subject: [PATCH 34/34] defaultenv: mnt-pocket-reform-radxa-cm5: rotate the
+ kernel console
+
+The kernel now prints on the framebuffer from barebox until its own display
+driver loads. That text is sideways and small. Pass the rotation and font
+that barebox uses for its own console.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ .../defaultenv-mnt-pocket-reform-radxa-cm5/init/fbcon         | 4 ++++
+ 1 file changed, 4 insertions(+)
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-pocket-reform-radxa-cm5/init/fbcon
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-pocket-reform-radxa-cm5/init/fbcon b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-pocket-reform-radxa-cm5/init/fbcon
+new file mode 100644
+index 0000000000..5d937914fc
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-pocket-reform-radxa-cm5/init/fbcon
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# The panel is mounted sideways. The kernel only learns that from its panel
++# driver, so tell it here for the text it prints before that.
++global linux.bootargs.fbcon="fbcon=rotate:3,font:TER16x32"

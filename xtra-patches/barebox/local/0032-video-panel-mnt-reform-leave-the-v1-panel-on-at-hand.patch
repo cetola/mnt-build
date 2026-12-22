@@ -1,0 +1,43 @@
+From 0dbf5f7d66f79a79a8409c7323da601df0551a54 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Tue, 22 Dec 2026 05:45:18 +0000
+Subject: [PATCH 32/34] video: panel-mnt-reform: leave the v1 panel on at
+ handoff
+
+barebox turned the v1 panel off right before it started the kernel, so the
+screen was dark until the kernel had set up the panel again. The v2 panel
+was already left on. Do the same for v1.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/video/panel-mnt-reform.c | 11 -----------
+ 1 file changed, 11 deletions(-)
+
+diff --git a/drivers/video/panel-mnt-reform.c b/drivers/video/panel-mnt-reform.c
+index fb1e73d7be..1a7f684d01 100644
+--- a/drivers/video/panel-mnt-reform.c
++++ b/drivers/video/panel-mnt-reform.c
+@@ -706,23 +706,12 @@ static int jdi_panel_probe(struct mipi_dsi_device *dsi)
+ 	return 0;
+ }
+ 
+-static void jdi_panel_remove(struct mipi_dsi_device *dsi)
+-{
+-	struct jdi_panel *jdi = mipi_dsi_get_drvdata(dsi);
+-	int ret;
+-
+-	ret = jdi_panel_disable(jdi);
+-	if (ret < 0)
+-		dev_err(&dsi->dev, "failed to disable panel: %d\n", ret);
+-}
+-
+ static struct mipi_dsi_driver jdi_panel_driver = {
+ 	.driver = {
+ 		.name = "panel-mnt-pocket-reform",
+ 		.of_match_table = jdi_of_match,
+ 	},
+ 	.probe = jdi_panel_probe,
+-	.remove = jdi_panel_remove,
+ };
+ module_mipi_dsi_driver(jdi_panel_driver);
+ 
