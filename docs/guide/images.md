@@ -52,6 +52,31 @@ sudo ./scripts/image-gen.sh --sysimage pocket-reform-system-imx8mp \
 
 Arch Linux is the test distro. Alpine, Tumbleweed and Void have only booted in a virtual machine so far. Only the Arch images install `reform-tools`.
 
+### Adding a distro
+
+Each distro is a directory under `scripts/distros/` with two files. `void` is the shortest one to copy.
+
+`distro.sh` runs on the host. It sets the `DISTRO_*` variables and defines these functions:
+
+| Function | Needed | What it does |
+| --- | --- | --- |
+| `distro_prepare_rootfs` | yes | Configures the unpacked rootfs before the chroot |
+| `distro_remove_stock_kernel` | no | Removes a kernel package that came with the rootfs, before ours is installed |
+| `distro_install_kernel_files` | no | Installs the kernel from `--kernel-tarball` |
+| `distro_find_extlinux_example` | yes | Prints the path of `extlinux.conf.example`, or nothing if there is none |
+
+Source `scripts/distros/kernel-tarball.sh` to get the last two. Define `distro_remove_stock_kernel` if the rootfs has a package that owns `/boot/Image`. Removing that package later would delete our kernel.
+
+`install.sh` runs in the chroot. When it ends:
+
+- `/boot` must hold the kernel and the initramfs, with the DTBs in `/boot/dtbs`.
+- `/tmp/linux-mnt-reform-bin.version` must hold the kernel release.
+- `extlinux.conf.example` must use `root=LABEL=ROOT`. The build stops if a file that its default entry names is missing.
+
+On Arch the kernel comes from the AUR packages. With `--kernel-tarball` it comes from that tarball and its `reform2_lpc` tarball, and `install.sh` builds the initramfs itself.
+
+[Arch Linux RISC-V](https://archriscv.felixc.at/) uses the AUR package `linux-mnt-reform-rc-bin`, because RISC-V moves too fast for the stable kernel. With `--kernel-tarball` it needs only the kernel tarball, and `install.sh` builds the initramfs. It has its own `distro_install_kernel_files` and does not use `kernel-tarball.sh`.
+
 ## Layout
 
 - Image name is `<distro>-sys-mnt-<platform>-<som>-<kernel-version>.img`

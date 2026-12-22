@@ -1,18 +1,4 @@
 # shellcheck shell=bash
-# Arch Linux RISC-V (archriscv, https://archriscv.felixc.at/) driver for image-gen.sh.
-#   distro_prepare_rootfs
-#     -> configure the unpacked rootfs before the chroot
-#   distro_install_kernel_files
-#     -> only with --kernel-tarball: unpack the mnt-build kernel tarball into
-#        /boot and the rootfs
-#   distro_find_extlinux_example
-#     -> print the path of extlinux.conf.example, or nothing
-#
-# The kernel comes from the AUR package linux-mnt-reform-rc-bin. RISC-V moves
-# too fast for the stable kernel. The chroot installer builds the package and
-# writes extlinux.conf.example and /tmp/linux-mnt-reform-bin.version.
-# With --kernel-tarball the kernel comes from that tarball instead (a custom
-# build), and the chroot installer builds the initramfs itself.
 
 DISTRO_LABEL="Arch Linux RISC-V"
 DISTRO_IMAGE_PREFIX="archriscv"

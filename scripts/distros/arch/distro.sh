@@ -1,16 +1,4 @@
 # shellcheck shell=bash
-# Arch Linux ARM driver for image-gen.sh.
-#   distro_prepare_rootfs
-#     -> configure the unpacked rootfs before the chroot
-#   distro_find_extlinux_example
-#     -> print the path of extlinux.conf.example, or nothing
-#
-# The chroot installer must leave /boot populated and write the kernel release
-# to /tmp/linux-mnt-reform-bin.version in the rootfs.
-#
-# The kernel comes from the AUR packages. With --kernel-tarball it comes from
-# that tarball and its reform2_lpc tarball instead (a custom build), and the
-# chroot installer builds the initramfs itself.
 
 DISTRO_LABEL="Arch Linux ARM"
 DISTRO_IMAGE_PREFIX="arch"
@@ -60,4 +48,12 @@ distro_find_extlinux_example() {
 if [[ -n "$KERNEL_TARBALL" ]]; then
   # shellcheck source=../kernel-tarball.sh
   source "$(dirname "${BASH_SOURCE[0]}")/../kernel-tarball.sh"
+
+  # The stock package owns /boot/Image. Removing it later would delete ours.
+  distro_remove_stock_kernel() {
+    if in_chroot pacman -Q linux-aarch64 >/dev/null 2>&1; then
+      log "Removing the stock linux-aarch64 package..."
+      in_chroot pacman --disable-sandbox -R --noconfirm linux-aarch64
+    fi
+  }
 fi

@@ -1,7 +1,4 @@
 # shellcheck shell=bash
-# Alpine Linux driver for image-gen.sh.
-#   distro_prepare_rootfs
-#     -> configure the unpacked rootfs before the chroot
 
 DISTRO_LABEL="Alpine Linux"
 DISTRO_IMAGE_PREFIX="alpine"

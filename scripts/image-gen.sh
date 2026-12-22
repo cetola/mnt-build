@@ -332,10 +332,7 @@ check_qemu() {
 # Cleanup Functions
 # ============================================================================
 
-cleanup_mounts() {
-  set +e
-  log "Cleaning up mounts..."
-
+unmount_all() {
   umount "$ROOT_MNT/run" 2>/dev/null || true
   umount -R "$ROOT_MNT/dev" 2>/dev/null || umount -l "$ROOT_MNT/dev" 2>/dev/null || true
   umount "$ROOT_MNT/sys" 2>/dev/null || true
@@ -343,9 +340,10 @@ cleanup_mounts() {
   umount "$ROOT_MNT/boot" 2>/dev/null || true
   umount "$ROOT_MNT" 2>/dev/null || true
   umount "$BOOT_MNT" 2>/dev/null || true
-
   sync
-  sleep 1
+}
+
+detach_loop_device() {
   if [[ -n "$LOOPDEV" ]]; then
     losetup -d "$LOOPDEV" 2>/dev/null || true
     # The EXIT trap runs this again. By then another user may hold the device.
@@ -353,12 +351,40 @@ cleanup_mounts() {
   fi
 }
 
+finish_image() {
+  local attempt part info
+
+  log "Unmounting the image..."
+  for attempt in 1 2 3 4 5; do
+    unmount_all
+    if ! mountpoint -q "$BOOT_MNT" && ! mountpoint -q "$ROOT_MNT"; then
+      break
+    fi
+    (( attempt < 5 )) || die "Could not unmount the image from $MOUNT_DIR"
+    sleep 1
+  done
+
+  # umount can succeed while a process in another mount namespace still holds
+  # the filesystem.
+  for part in "$BOOT_PART" "$ROOT_PART"; do
+    info="$(dumpe2fs -h "$part" 2>/dev/null)" || die "Could not read the filesystem on $part"
+    if grep -qE '^Filesystem features:.*(needs_recovery|orphan_present)' <<<"$info"; then
+      die "The filesystem on $part was not unmounted cleanly"
+    fi
+  done
+
+  detach_loop_device
+}
+
 cleanup() {
   set +e
   # unshare -m creates a private mount namespace, so mounts inside the chroot
   # don't need cleanup, they're automatically cleaned up when the namespace
   # exits. We only clean up mounts created before entering the chroot.
-  cleanup_mounts
+  log "Cleaning up mounts..."
+  unmount_all
+  sleep 1
+  detach_loop_device
 }
 trap cleanup EXIT
 
@@ -402,7 +428,7 @@ setup_loop_device() {
     fi
     sleep $PARTITION_WAIT_INTERVAL
     udevadm settle || true
-    ((attempt++))
+    attempt=$((attempt + 1))
   done
 
   if [[ ! -b "${LOOPDEV}p1" || ! -b "${LOOPDEV}p2" ]]; then
@@ -638,9 +664,16 @@ create_chroot_script() {
   install -m 0755 "$DISTRO_CHROOT_INSTALLER" "$CHROOT_INSTALLER_TARGET"
 }
 
+# The PID namespace kills leftovers such as gpg-agent, which would keep the root
+# filesystem in use.
+in_chroot() {
+  unshare -m --pid --fork --kill-child --mount-proc="$ROOT_MNT/proc" \
+    chroot "$ROOT_MNT" "$@"
+}
+
 run_chroot_installation() {
   log_section "Entering chroot to install kernel..."
-  unshare -m chroot "$ROOT_MNT" /tmp/install_kernel.sh
+  in_chroot /tmp/install_kernel.sh
 }
 
 resolve_installed_kernel_version() {
@@ -724,6 +757,42 @@ configure_boot_dtb_symlink() {
   log "DTB symlinks updated:"
   log "  mnt-reform-${INSTALLED_KERNEL_VERSION}.dtb -> dtbs/${expected_dtb}"
   log "  mnt-reform.dtb -> mnt-reform-${INSTALLED_KERNEL_VERSION}.dtb"
+}
+
+extlinux_files() {
+  awk '
+    { key = tolower($1) }
+    key == "default" { wanted = $2 }
+    key == "label" { label = $2; if (first == "") first = label }
+    label != "" && key ~ /^(linux|kernel|initrd|fdt|devicetree|fdtdir|devicetreedir)$/ {
+      n++; owner[n] = label; keys[n] = key; path[n] = $2
+    }
+    END {
+      if (wanted == "") wanted = first
+      for (i = 1; i <= n; i++)
+        print (owner[i] == wanted ? "default" : "other"), keys[i], path[i]
+    }' "$1"
+}
+
+# The AUR package's rescue entry names files that a new image does not have.
+check_boot_files() {
+  local conf="$BOOT_MNT/extlinux/extlinux.conf"
+  local entry key path file has_kernel=false missing=()
+
+  log "Checking the files that extlinux.conf names..."
+  while read -r entry key path; do
+    if [[ "$path" == /* ]]; then file="$BOOT_MNT$path"; else file="$BOOT_MNT/extlinux/$path"; fi
+    if [[ "$entry" == default && "$key" =~ ^(linux|kernel)$ ]]; then has_kernel=true; fi
+    if [[ -n "$path" && -s "$file" ]]; then continue; fi
+    if [[ "$entry" == default ]]; then
+      missing+=("$key ${path:-(empty)}")
+    else
+      log_warn "extlinux.conf names $path in another entry, but it does not exist"
+    fi
+  done < <(extlinux_files "$conf")
+
+  [[ "$has_kernel" == true ]] || die "The default entry in extlinux.conf names no kernel"
+  (( ${#missing[@]} == 0 )) || die "Missing from the boot partition: $(printf '%s; ' "${missing[@]}")"
 }
 
 cleanup_chroot_environment() {
@@ -896,12 +965,16 @@ build_base_image() {
   download_dependencies
   extract_rootfs
   distro_prepare_rootfs
-  if declare -F distro_install_kernel_files >/dev/null; then
-    distro_install_kernel_files
-  fi
 
   create_fstab
   setup_chroot_environment
+
+  if declare -F distro_remove_stock_kernel >/dev/null; then
+    distro_remove_stock_kernel
+  fi
+  if declare -F distro_install_kernel_files >/dev/null; then
+    distro_install_kernel_files
+  fi
 
   create_chroot_script
   run_chroot_installation
@@ -910,8 +983,7 @@ build_base_image() {
   cleanup_chroot_environment
 
   reclaim_filesystem_free_space
-  cleanup_mounts
-  sync
+  finish_image
 }
 
 # Turn the base image into one board's image. The last board takes the base
@@ -947,7 +1019,8 @@ build_board_image() {
     install_bootloader_to_boot_partition
     check_kernel_fits_load_window
     configure_boot_dtb_symlink
-    cleanup_mounts
+    check_boot_files
+    finish_image
 
     mv "$IMAGE" "$final_image"
     IMAGE="$final_image"
