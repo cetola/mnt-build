@@ -20,7 +20,7 @@ distro_install_kernel_files() {
   [[ -f "$lpc_tarball" ]] || die "LPC module tarball not found: $lpc_tarball"
 
   log "Installing kernel from $KERNEL_TARBALL..."
-  work="$(mktemp -d)"
+  work="$(mktemp -d "$WORK_DIR/kernel.XXXXXX")"
   tar -xzf "$KERNEL_TARBALL" -C "$work"
 
   [[ -f "$work/$image" ]] || die "Kernel tarball has no $image"

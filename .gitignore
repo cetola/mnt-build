@@ -8,6 +8,7 @@ headers-*.log
 container*.log
 image-gen*.log
 uboot*.log
+fsbl*.log
 __pycache__/
 *.pyc
 /headers-extmod

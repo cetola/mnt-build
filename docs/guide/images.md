@@ -19,6 +19,16 @@ sudo ./scripts/image-gen.sh --sysimage pocket-reform-system-imx8mp \
 
 In CI, the "Local Image Gen All" workflow does this for every board and distro you check.
 
+### Cancelled builds
+
+The script cleans up its mounts when it stops, also after Ctrl-C. To be sure, or after `kill -9`, run this from the same directory:
+
+```bash
+sudo ./scripts/image-gen.sh --cleanup
+```
+
+It unmounts the image, detaches its loop devices, deletes unfinished images and temporary files, and gives the files in `image-gen/` back to you. It keeps finished images, downloads and logs. If something is still in use, it lists what is mounted and deletes nothing. Never delete `image-gen/` while anything is mounted there, because the host's `/dev` may be mounted in it.
+
 ## SoMs
 
 | SoM | `--sysimage` |

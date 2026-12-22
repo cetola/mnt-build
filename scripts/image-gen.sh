@@ -19,7 +19,7 @@ readonly LOAD_ALIGN=$((0x200000))
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
-WORK_DIR="$(pwd)/image-gen"
+WORK_DIR="$(pwd -P)/image-gen"
 readonly WORK_DIR
 readonly DOWNLOADS_DIR="$WORK_DIR/downloads"
 readonly MOUNT_DIR="$WORK_DIR/mnt"
@@ -35,6 +35,9 @@ NEEDS_QEMU=1
 QEMU_STATIC=""
 KERNEL_TARBALL=""
 LOCAL_BOOTLOADER_ARTIFACT=""
+CLEANUP_ONLY=false
+CLEANUP_NEEDED=false
+TEE_PID=""
 
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 readonly TIMESTAMP
@@ -97,6 +100,7 @@ usage() {
   cat <<'EOF'
 Usage:
   image-gen.sh --sysimage <name>... [--bootloader <choice>] [--distro <name>]
+  image-gen.sh --cleanup
 
 Options:
   --sysimage <name>         Target platform sysimage. Repeat it to build one
@@ -134,6 +138,11 @@ Options:
                             Use this bootloader file (e.g. from "mnt-build uboot"
                             in the build container) instead of building or
                             downloading one. Only with a single --sysimage.
+  --cleanup                 Clean up after a build that was cancelled or failed,
+                            then exit: unmount the image, detach its loop
+                            devices, delete unfinished images and temporary
+                            files, and give the files in image-gen/ back to you.
+                            Finished images, downloads and logs are kept.
   -h, --help                Show this help.
 EOF
 }
@@ -208,6 +217,10 @@ parse_args() {
         LOCAL_BOOTLOADER_ARTIFACT="$(realpath "$2")"
         shift 2
         ;;
+      --cleanup)
+        CLEANUP_ONLY=true
+        shift
+        ;;
       -h|--help)
         usage
         exit 0
@@ -218,6 +231,10 @@ parse_args() {
     esac
   done
 
+  if [[ "$CLEANUP_ONLY" == true ]]; then
+    (( ${#SYSIMAGES[@]} == 0 )) || die "--cleanup does not build anything, so it takes no --sysimage"
+    return 0
+  fi
   if (( ${#SYSIMAGES[@]} == 0 )); then
     usage
     die "--sysimage is required"
@@ -332,15 +349,27 @@ check_qemu() {
 # Cleanup Functions
 # ============================================================================
 
+list_mounts() {
+  findmnt -lno TARGET | awk -v dir="$MOUNT_DIR/" 'index($0, dir) == 1'
+}
+
 unmount_all() {
-  umount "$ROOT_MNT/run" 2>/dev/null || true
-  umount -R "$ROOT_MNT/dev" 2>/dev/null || umount -l "$ROOT_MNT/dev" 2>/dev/null || true
-  umount "$ROOT_MNT/sys" 2>/dev/null || true
-  umount "$ROOT_MNT/proc" 2>/dev/null || true
-  umount "$ROOT_MNT/boot" 2>/dev/null || true
-  umount "$ROOT_MNT" 2>/dev/null || true
-  umount "$BOOT_MNT" 2>/dev/null || true
-  sync
+  local attempt target targets
+
+  for attempt in 1 2 3 4 5; do
+    targets="$(list_mounts | tac)"
+    [[ -n "$targets" ]] || return 0
+    (( attempt == 1 )) || sleep 1
+
+    # Without this, unmounting /dev/pts here could unmount it on the host too.
+    mount --make-rprivate "$ROOT_MNT/dev" 2>/dev/null || true
+    while read -r target; do
+      umount "$target" 2>/dev/null || true
+    done <<<"$targets"
+    sync
+  done
+  umount -l "$ROOT_MNT/dev" 2>/dev/null && umount "$ROOT_MNT" 2>/dev/null
+  [[ -z "$(list_mounts)" ]]
 }
 
 detach_loop_device() {
@@ -352,17 +381,10 @@ detach_loop_device() {
 }
 
 finish_image() {
-  local attempt part info
+  local part info
 
   log "Unmounting the image..."
-  for attempt in 1 2 3 4 5; do
-    unmount_all
-    if ! mountpoint -q "$BOOT_MNT" && ! mountpoint -q "$ROOT_MNT"; then
-      break
-    fi
-    (( attempt < 5 )) || die "Could not unmount the image from $MOUNT_DIR"
-    sleep 1
-  done
+  unmount_all || die "Could not unmount the image from $MOUNT_DIR"
 
   # umount can succeed while a process in another mount namespace still holds
   # the filesystem.
@@ -376,15 +398,30 @@ finish_image() {
   detach_loop_device
 }
 
-cleanup() {
-  set +e
-  # unshare -m creates a private mount namespace, so mounts inside the chroot
-  # don't need cleanup, they're automatically cleaned up when the namespace
-  # exits. We only clean up mounts created before entering the chroot.
+release_image() {
   log "Cleaning up mounts..."
-  unmount_all
-  sleep 1
+  if ! unmount_all; then
+    log_error "Still mounted. Do not delete $WORK_DIR, the host's /dev may be mounted in it:"
+    list_mounts >&2
+    log_error "Close whatever uses these, then run: sudo $0 --cleanup"
+    return 1
+  fi
   detach_loop_device
+}
+
+prepare_exit() {
+  set +e
+  trap '' INT TERM HUP PIPE
+  if [[ -n "$TEE_PID" ]] && ! kill -0 "$TEE_PID" 2>/dev/null; then
+    exec >&7 2>&1
+  fi
+}
+
+cleanup() {
+  [[ "$CLEANUP_NEEDED" == true ]] || return 0
+  prepare_exit
+  release_image
+  give_files_to_user
 }
 trap cleanup EXIT
 
@@ -851,15 +888,17 @@ get_target_ownership() {
   fi
 }
 
-fix_file_ownership() {
-  log "Fixing ownership and permissions of output files..."
+give_files_to_user() {
+  log "Fixing ownership of output files..."
   get_target_ownership
-  
+
   # Skip the mount points. A mount left there may lead back to the host.
   find "$WORK_DIR" -path "$MOUNT_DIR" -prune -o \
     -exec chown -h "$TARGET_UID:$TARGET_GID" {} +
-  chown "$TARGET_UID:$TARGET_GID" "$LOGFILE"
-  
+}
+
+fix_file_ownership() {
+  give_files_to_user
   chmod 644 "${FINAL_IMAGES[@]}"
   chmod 644 "$LOGFILE"
 }
@@ -1000,7 +1039,7 @@ build_board_image() {
   )"
 
   (
-    trap cleanup EXIT
+    trap 'prepare_exit; release_image' EXIT
     # shellcheck source=/dev/null
     source "$(board_state_file "$sysimage")"
     log_section "Building the image for $SYSIMAGE"
@@ -1034,20 +1073,58 @@ build_board_image() {
 # Main Execution
 # ============================================================================
 
+lock_work_dir() {
+  mkdir -p "$WORK_DIR"
+  # build-fsbl.sh uses 9 and 10.
+  exec 8<"$WORK_DIR"
+  flock -n 8 || die "Another image-gen.sh is running in $WORK_DIR"
+}
+
+cleanup_only() {
+  local loop file
+
+  release_image || exit 1
+
+  while read -r loop file; do
+    if [[ "$file" == "$DOWNLOADS_DIR"/* ]]; then
+      log "Detaching $loop ($file)"
+      losetup -d "$loop"
+    fi
+  done < <(losetup -nlO NAME,BACK-FILE)
+
+  for file in "$DOWNLOADS_DIR"/*-base.img "$DOWNLOADS_DIR"/*.img.part "$WORK_DIR"/kernel.* "$WORK_DIR/boards"; do
+    if [[ -e "$file" ]]; then
+      log "Deleting $file"
+      rm -rf --one-file-system -- "$file"
+    fi
+  done
+
+  give_files_to_user
+  log "Everything is cleaned up."
+}
+
 main() {
   parse_args "$@"
+  check_root
+  lock_work_dir
+  if [[ "$CLEANUP_ONLY" == true ]]; then
+    cleanup_only
+    return 0
+  fi
+  CLEANUP_NEEDED=true
 
   # Create working directories before opening the logfile in downloads/.
   mkdir -p "$DOWNLOADS_DIR" "$BOOT_MNT" "$ROOT_MNT" "$WORK_DIR/boards"
 
-  exec > >(tee -a "$LOGFILE") 2>&1
+  # Ctrl-C must not kill the log before cleanup is done.
+  exec 7>&1 > >(trap '' INT TERM HUP; exec tee -a "$LOGFILE") 2>&1
+  TEE_PID=$!
 
   log "Logging to: $LOGFILE"
   log "Started at: $(date)"
   log "Selected sysimages: ${SYSIMAGES[*]}"
   echo
 
-  check_root
   check_required_tools
   echo
 

@@ -43,7 +43,7 @@ distro_install_kernel_files() {
   local work krel dtb dtb_count cfg
 
   log "Installing kernel from $KERNEL_TARBALL..."
-  work="$(mktemp -d)"
+  work="$(mktemp -d "$WORK_DIR/kernel.XXXXXX")"
   tar -xzf "$KERNEL_TARBALL" -C "$work"
 
   [[ -f "$work/arch/riscv/boot/Image" ]] || die "Kernel tarball has no arch/riscv/boot/Image"
