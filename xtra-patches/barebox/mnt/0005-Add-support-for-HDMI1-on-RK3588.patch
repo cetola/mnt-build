@@ -1,0 +1,1984 @@
+From 872bc6170526a17836cef87343fd9147b53e4a34 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Sun, 26 Oct 2025 13:32:14 +0100
+Subject: [PATCH 05/76] Add support for HDMI1 on RK3588
+
+HACKS: WIP with some hardcoded stuff, trying to get HDMI to work
+
+WIP: Add support for HDMI1 for RK3588
+
+Tested with HDMI1 on Pocket Reform. Working except the rate must be
+set manually before enabling fb0, and HDMI1 is hardcoded in a few
+places.
+
+Manually applied the following patches with changes to work for barebox:
+- https://lore.pengutronix.de/barebox/20241028-vop2-rk3588-v1-9-a54bf7c28adc@pengutronix.de/
+- https://gitlab.collabora.com/hardware-enablement/rockchip-3588/linux/-/commit/f08d1c08563846f9be79a4859e912c8795d690fd
+- https://gitlab.collabora.com/hardware-enablement/rockchip-3588/linux/-/commit/f8dd7fc9ba88bc4a6ea85269287a51fb756440e2#313e6398e88f0c8d80025f07243eb1111ef8467f
+- https://gitlab.collabora.com/hardware-enablement/rockchip-3588/linux/-/commit/2c1268e7aad0819f38e56134bbc2095fd95fde1b
+
+WIP: Don't set or use HDMI ref clk
+
+Fixes the rate being set incorrectly initially
+due to using the ref clk to round and set the
+rate. This clock is apparently not needed at all
+here.
+
+Adapted from:
+https://gitlab.collabora.com/hardware-enablement/rockchip-3588/linux/-/commit/576a50adda74b49a564470db503dab9426fb5cf4
+
+WIP: Fix up some HDMI1 hardcoding
+
+WIP: Don't return on no pll_hdmiphyx
+
+Better replicating the behaviour of the original commit, don't return on
+the hdmi phy pll's not being present.
+
+Adapted from:
+
+- https://gitlab.collabora.com/hardware-enablement/rockchip-3588/linux/-/commit/f8dd7fc9ba88bc4a6ea85269287a51fb756440e2#313e6398e88f0c8d80025f07243eb1111ef8467f
+---
+ .../phy/rockchip/phy-rockchip-samsung-hdptx.c | 270 ++++-
+ drivers/video/dw-hdmi-qp.c                    |  27 +-
+ drivers/video/rockchip/dw_hdmi_qp-rockchip.c  |  61 +-
+ drivers/video/rockchip/rockchip_drm_vop2.c    |  74 +-
+ dts/src/arm64/rockchip/rk3588-mnt-reform2.dts | 953 ++++++++++++++++--
+ 5 files changed, 1255 insertions(+), 130 deletions(-)
+
+diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+index fd8b3ca5..ee024382 100644
+--- a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
++++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+@@ -23,6 +23,8 @@
+ #include <linux/reset.h>
+ #include <linux/kernel.h>
+ #include <linux/rational.h>
++#include <linux/atomic.h>
++#include <linux/clk-provider.h>
+ 
+ #define GRF_HDPTX_CON0			0x00
+ #define HDPTX_I_PLL_EN			BIT(7)
+@@ -195,6 +197,9 @@
+ #define LN3_TX_SER_RATE_SEL_HBR2	BIT(3)
+ #define LN3_TX_SER_RATE_SEL_HBR3	BIT(2)
+ 
++#define HDMI14_MAX_RATE			340000000
++#define HDMI20_MAX_RATE			600000000
++
+ struct lcpll_config {
+ 	u32 bit_rate;
+ 	u8 lcvco_mode_en;
+@@ -267,16 +272,33 @@ enum rk_hdptx_reset {
+ 	RST_MAX
+ };
+ 
++#define MAX_HDPTX_PHY_NUM	2
++
++struct rk_hdptx_phy_cfg {
++	unsigned int num_phys;
++	unsigned int phy_ids[MAX_HDPTX_PHY_NUM];
++};
++
++
+ struct rk_hdptx_phy {
+ 	struct device *dev;
+ 	struct regmap *regmap;
+ 	struct regmap *grf;
+ 
++	/* PHY const config */
++	const struct rk_hdptx_phy_cfg *cfgs;
++	int phy_id;
++
+ 	struct phy *phy;
+ 	struct phy_config *phy_cfg;
+ 	struct clk_bulk_data *clks;
+ 	int nr_clks;
+ 	struct reset_control_bulk_data rsts[RST_MAX];
++
++	/* clk provider */
++	struct clk_hw hw;
++	unsigned long rate;
++	atomic_t usage_count;
+ };
+ 
+ static const struct ropll_config ropll_tmds_cfg[] = {
+@@ -585,6 +607,8 @@ static int rk_hdptx_post_enable_lane(struct rk_hdptx_phy *hdptx)
+ {
+ 	u32 val;
+ 	int ret;
++  
++	dev_info(hdptx->dev, "rk_hdptx_post_enable_lane...\n");
+ 
+ 	reset_control_deassert(hdptx->rsts[RST_LANE].rstc);
+ 
+@@ -601,7 +625,7 @@ static int rk_hdptx_post_enable_lane(struct rk_hdptx_phy *hdptx)
+ 		return ret;
+ 	}
+ 
+-	dev_dbg(hdptx->dev, "PHY lane locked\n");
++	dev_info(hdptx->dev, "PHY lane locked\n");
+ 
+ 	return 0;
+ }
+@@ -610,6 +634,8 @@ static int rk_hdptx_post_enable_pll(struct rk_hdptx_phy *hdptx)
+ {
+ 	u32 val;
+ 	int ret;
++  
++	dev_info(hdptx->dev, "rk_hdptx_post_enable_pll...\n");
+ 
+ 	val = (HDPTX_I_BIAS_EN | HDPTX_I_BGR_EN) << 16 |
+ 	       HDPTX_I_BIAS_EN | HDPTX_I_BGR_EN;
+@@ -632,7 +658,7 @@ static int rk_hdptx_post_enable_pll(struct rk_hdptx_phy *hdptx)
+ 		return ret;
+ 	}
+ 
+-	dev_dbg(hdptx->dev, "PHY clk ready\n");
++	dev_info(hdptx->dev, "PHY clk ready\n");
+ 
+ 	return 0;
+ }
+@@ -743,24 +769,24 @@ static int rk_hdptx_ropll_tmds_cmn_config(struct rk_hdptx_phy *hdptx,
+ {
+ 	const struct ropll_config *cfg = NULL;
+ 	struct ropll_config rc = {0};
+-	int i;
++	int ret, i;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(ropll_tmds_cfg); i++)
+ 		if (rate == ropll_tmds_cfg[i].bit_rate) {
+ 			cfg = &ropll_tmds_cfg[i];
+ 			break;
+ 		}
+-printk("%s: RATE: %d\n", __func__, rate);
++  printk("%s: RATE: %d\n", __func__, rate);
+ 	if (!cfg) {
+ 		if (rk_hdptx_phy_clk_pll_calc(rate, &rc)) {
+ 			cfg = &rc;
+ 		} else {
+-			dev_err(hdptx->dev, "%s cannot find pll cfg\n", __func__);
++			dev_err(hdptx->dev, "%s cannot find pll cfg for rate %u\n", __func__, rate);
+ 			return -EINVAL;
+ 		}
+ 	}
+ 
+-	dev_dbg(hdptx->dev, "mdiv=%u, sdiv=%u, sdm_en=%u, k_sign=%u, k=%u, lc=%u\n",
++	dev_info(hdptx->dev, "mdiv=%u, sdiv=%u, sdm_en=%u, k_sign=%u, k=%u, lc=%u\n",
+ 		cfg->pms_mdiv, cfg->pms_sdiv + 1, cfg->sdm_en,
+ 		cfg->sdm_num_sign, cfg->sdm_num, cfg->sdm_deno);
+ 
+@@ -802,7 +828,11 @@ printk("%s: RATE: %d\n", __func__, rate);
+ 	regmap_update_bits(hdptx->regmap, CMN_REG(0086), PLL_PCG_CLK_EN,
+ 			   PLL_PCG_CLK_EN);
+ 
+-	return rk_hdptx_post_enable_pll(hdptx);
++	ret = rk_hdptx_post_enable_pll(hdptx);
++	if (!ret)
++		hdptx->rate = rate * 100;
++
++	return ret;
+ }
+ 
+ static int rk_hdptx_ropll_tmds_mode_config(struct rk_hdptx_phy *hdptx,
+@@ -825,7 +855,7 @@ static int rk_hdptx_ropll_tmds_mode_config(struct rk_hdptx_phy *hdptx,
+ 
+ 	regmap_write(hdptx->regmap, LNTOP_REG(0200), 0x06);
+ 
+-	if (rate >= 3400000) {
++	if (rate > HDMI14_MAX_RATE / 100) {
+ 		/* For 1/40 bitrate clk */
+ 		rk_hdptx_multi_reg_write(hdptx, rk_hdtpx_tmds_lntop_highbr_seq);
+ 	} else {
+@@ -842,10 +872,67 @@ static int rk_hdptx_ropll_tmds_mode_config(struct rk_hdptx_phy *hdptx,
+ 	return rk_hdptx_post_enable_lane(hdptx);
+ }
+ 
++static int rk_hdptx_phy_consumer_get(struct rk_hdptx_phy *hdptx,
++				     unsigned int rate)
++{
++	u32 status;
++	int ret;
++
++	if (atomic_inc_return(&hdptx->usage_count) > 1)
++		return 0;
++
++	ret = regmap_read(hdptx->grf, GRF_HDPTX_STATUS, &status);
++	if (ret)
++		goto dec_usage;
++
++	if (status & HDPTX_O_PLL_LOCK_DONE)
++		dev_warn(hdptx->dev, "PLL locked by unknown consumer!\n");
++
++	if (rate) {
++		ret = rk_hdptx_ropll_tmds_cmn_config(hdptx, rate);
++		if (ret)
++			goto dec_usage;
++	}
++
++	return 0;
++
++dec_usage:
++	atomic_dec(&hdptx->usage_count);
++	return ret;
++}
++
++static int rk_hdptx_phy_consumer_put(struct rk_hdptx_phy *hdptx, bool force)
++{
++	u32 status;
++	int ret;
++
++	ret = atomic_dec_return(&hdptx->usage_count);
++	if (ret > 0)
++		return 0;
++
++	if (ret < 0) {
++		dev_warn(hdptx->dev, "Usage count underflow!\n");
++		ret = -EINVAL;
++	} else {
++		ret = regmap_read(hdptx->grf, GRF_HDPTX_STATUS, &status);
++		if (!ret) {
++			if (status & HDPTX_O_PLL_LOCK_DONE)
++				rk_hdptx_phy_disable(hdptx);
++			return 0;
++		} else if (force) {
++			return 0;
++		}
++	}
++
++	atomic_inc(&hdptx->usage_count);
++	return ret;
++}
++
+ static int rk_hdptx_phy_power_on(struct phy *phy)
+ {
+ 	struct rk_hdptx_phy *hdptx = phy_get_drvdata(phy);
+-	int ret, bus_width = phy_get_bus_width(hdptx->phy);
++	int ret;
++	int bus_width = phy_get_bus_width(hdptx->phy);
+ 	/*
+ 	 * FIXME: Temporary workaround to pass pixel_clk_rate
+ 	 * from the HDMI bridge driver until phy_configure_opts_hdmi
+@@ -853,25 +940,27 @@ static int rk_hdptx_phy_power_on(struct phy *phy)
+ 	 */
+ 	unsigned int rate = bus_width & 0xfffffff;
+ 
+-	dev_dbg(hdptx->dev, "%s bus_width=%x rate=%u\n",
++//   // FIXME fallback
++//   if (rate == 0) rate = 1485000;
++
++	dev_err(hdptx->dev, "%s bus_width=%x rate=%u\n",
+ 		__func__, bus_width, rate);
+ 
++	ret = rk_hdptx_phy_consumer_get(hdptx, rate);
++	if (ret)
++		return ret;
++
+ 	ret = rk_hdptx_ropll_tmds_mode_config(hdptx, rate);
+-
+-	return ret;
++	if (ret)
++		rk_hdptx_phy_consumer_put(hdptx, true);
++ 
++ 	return ret;
+ }
+ 
+ static int rk_hdptx_phy_power_off(struct phy *phy)
+ {
+ 	struct rk_hdptx_phy *hdptx = phy_get_drvdata(phy);
+-	u32 val;
+-	int ret;
+-
+-	ret = regmap_read(hdptx->grf, GRF_HDPTX_STATUS, &val);
+-	if (ret == 0 && (val & HDPTX_O_PLL_LOCK_DONE))
+-		rk_hdptx_phy_disable(hdptx);
+-
+-	return ret;
++	return rk_hdptx_phy_consumer_put(hdptx, false);
+ }
+ 
+ static const struct phy_ops rk_hdptx_phy_ops = {
+@@ -879,13 +968,118 @@ static const struct phy_ops rk_hdptx_phy_ops = {
+ 	.power_off = rk_hdptx_phy_power_off,
+ };
+ 
++static struct rk_hdptx_phy *to_rk_hdptx_phy(struct clk_hw *hw)
++{
++	return container_of(hw, struct rk_hdptx_phy, hw);
++}
++
++static int rk_hdptx_phy_clk_prepare(struct clk_hw *hw)
++{
++	struct rk_hdptx_phy *hdptx = to_rk_hdptx_phy(hw);
++
++	dev_dbg(hdptx->dev, "clk_prepare\n");
++
++	return rk_hdptx_phy_consumer_get(hdptx, hdptx->rate / 100);
++}
++
++static void rk_hdptx_phy_clk_unprepare(struct clk_hw *hw)
++{
++	struct rk_hdptx_phy *hdptx = to_rk_hdptx_phy(hw);
++
++	dev_dbg(hdptx->dev, "clk_unprepare\n");
++
++	rk_hdptx_phy_consumer_put(hdptx, true);
++}
++
++static unsigned long rk_hdptx_phy_clk_recalc_rate(struct clk_hw *hw,
++						  unsigned long parent_rate)
++{
++	struct rk_hdptx_phy *hdptx = to_rk_hdptx_phy(hw);
++
++	return hdptx->rate;
++}
++
++static long rk_hdptx_phy_clk_round_rate(struct clk_hw *hw, unsigned long rate,
++					unsigned long *parent_rate)
++{
++	pr_err("%s called with rate %lu\n", __func__, rate);
++	u32 bit_rate = rate / 100;
++	int i;
++
++	if (rate > HDMI20_MAX_RATE)
++		return rate;
++
++	for (i = 0; i < ARRAY_SIZE(ropll_tmds_cfg); i++)
++		if (bit_rate == ropll_tmds_cfg[i].bit_rate)
++			break;
++
++	if (i == ARRAY_SIZE(ropll_tmds_cfg) &&
++	    !rk_hdptx_phy_clk_pll_calc(bit_rate, NULL))
++		return -EINVAL;
++
++	return rate;
++}
++
++static int rk_hdptx_phy_clk_set_rate(struct clk_hw *hw, unsigned long rate,
++				     unsigned long parent_rate)
++{
++	pr_err("%s called with rate %lu\n", __func__, rate);
++	struct rk_hdptx_phy *hdptx = to_rk_hdptx_phy(hw);
++
++	dev_err(hdptx->dev, "clk_set_rate rate=%lu\n", rate);
++
++	return rk_hdptx_ropll_tmds_cmn_config(hdptx, rate / 100);
++}
++
++static const struct clk_ops hdptx_phy_clk_ops = {
++	.enable = rk_hdptx_phy_clk_prepare,
++	.disable = rk_hdptx_phy_clk_unprepare,
++	.recalc_rate = rk_hdptx_phy_clk_recalc_rate,
++	.round_rate = rk_hdptx_phy_clk_round_rate,
++	.set_rate = rk_hdptx_phy_clk_set_rate,
++};
++
++static int rk_hdptx_phy_clk_register(struct rk_hdptx_phy *hdptx)
++{
++	struct device *dev = hdptx->dev;
++	const char *name, *pname;
++	struct clk *refclk;
++	int ret;
++
++	refclk = clk_get(dev, "ref");
++	if (IS_ERR(refclk))
++		return dev_err_probe(dev, PTR_ERR(refclk),
++				     "Failed to get ref clock\n");
++
++	name = hdptx->phy_id > 0 ? "clk_hdmiphy_pixel1" : "clk_hdmiphy_pixel0";
++
++	pname = __clk_get_name(refclk);
++
++	hdptx->hw.init = CLK_HW_INIT(name, pname, &hdptx_phy_clk_ops,
++				     CLK_GET_RATE_NOCACHE);
++
++	ret = clk_hw_register(dev, &hdptx->hw);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to register clock\n");
++
++	ret = of_clk_add_hw_provider(dev->of_node, of_clk_hw_simple_get, &hdptx->hw);
++	if (ret)
++		return dev_err_probe(dev, ret,
++				     "Failed to register clk provider\n");
++
++	return 0;
++}
++
+ static int rk_hdptx_phy_probe(struct device *dev)
+ {
+ 	struct phy_provider *phy_provider;
+ 	struct rk_hdptx_phy *hdptx;
+ 	struct resource *iores;
++	struct resource *res;
++
++
+ 	void __iomem *regs;
+-	int ret;
++	int ret, id;
+ 
+ 	hdptx = xzalloc(sizeof(*hdptx));
+ 
+@@ -897,6 +1091,23 @@ static int rk_hdptx_phy_probe(struct device *dev)
+ 
+ 	regs = IOMEM(iores->start);
+ 
++	hdptx->cfgs = device_get_match_data(dev);
++	if (!hdptx->cfgs)
++		return dev_err_probe(dev, -EINVAL, "missing match data\n");
++
++	/* find the phy-id from the io address */
++	hdptx->phy_id = -ENODEV;
++	for (id = 0; id < hdptx->cfgs->num_phys; id++) {
++		if (iores->start == hdptx->cfgs->phy_ids[id]) {
++			hdptx->phy_id = id;
++			break;
++		}
++	}
++
++	if (hdptx->phy_id < 0)
++		return dev_err_probe(dev, -ENODEV, "no matching device found\n");
++
++
+ 	ret = clk_bulk_get_all(dev, &hdptx->clks);
+ 	if (ret < 0)
+ 		return dev_err_probe(dev, ret, "Failed to get clocks\n");
+@@ -939,6 +1150,8 @@ static int rk_hdptx_phy_probe(struct device *dev)
+ 	phy_set_drvdata(hdptx->phy, hdptx);
+ 	phy_set_bus_width(hdptx->phy, 8);
+ 
++	rk_hdptx_phy_clk_register(hdptx);
++
+ 	phy_provider = of_phy_provider_register(dev, of_phy_simple_xlate);
+ 	if (IS_ERR(phy_provider))
+ 		return dev_err_probe(dev, PTR_ERR(phy_provider),
+@@ -951,8 +1164,21 @@ static int rk_hdptx_phy_probe(struct device *dev)
+ 	return 0;
+ }
+ 
++static const struct rk_hdptx_phy_cfg rk3588_hdptx_phy_cfgs = {
++	.num_phys = 2,
++	.phy_ids = {
++		0xfed60000,
++		0xfed70000,
++	},
++};
++
++
++
+ static const struct of_device_id rk_hdptx_phy_of_match[] = {
+-	{ .compatible = "rockchip,rk3588-hdptx-phy", },
++	{
++		.compatible = "rockchip,rk3588-hdptx-phy",
++		.data = &rk3588_hdptx_phy_cfgs
++	},
+ 	{}
+ };
+ 
+diff --git a/drivers/video/dw-hdmi-qp.c b/drivers/video/dw-hdmi-qp.c
+index 4a53b14c..dee0636c 100644
+--- a/drivers/video/dw-hdmi-qp.c
++++ b/drivers/video/dw-hdmi-qp.c
+@@ -332,6 +332,19 @@ static void dw_hdmi_qp_init_hw(struct dw_hdmi_qp *hdmi)
+ 		hdmi->phy.ops->setup_hpd(hdmi, hdmi->phy.data);
+ }
+ 
++static const struct drm_display_mode fallback_1920x1080_50hz = {
++	.clock = 148500,
++	.hdisplay = 1920,
++	.hsync_start = 2008,
++	.hsync_end = 2052,
++	.htotal = 2200,
++	.vdisplay = 1080,
++	.vsync_start = 1084,
++	.vsync_end = 1089,
++	.vtotal = 1125,
++	.flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC,
++};
++
+ static int dw_hdmi_qp_get_modes(struct dw_hdmi_qp *hdmi, struct display_timings *timings)
+ {
+ 	struct fb_videomode *modes;
+@@ -339,13 +352,15 @@ static int dw_hdmi_qp_get_modes(struct dw_hdmi_qp *hdmi, struct display_timings
+ 	int i, j = 0;
+ 	unsigned int native_mode = 0;
+ 
+-	timings->edid = edid_read_i2c(&hdmi->i2c->adap);
+-	if (!timings->edid)
++  dev_err(hdmi->dev, "DEBUG dw_hdmi_qp_get_modes\n");
++
++  timings->edid = edid_read_i2c(&hdmi->i2c->adap);
++  if (!timings->edid)
+ 		return -EINVAL;
+-	ret = edid_to_display_timings(timings, timings->edid);
+ 
+-	if (ret)
+-		return ret;
++  ret = edid_to_display_timings(timings, timings->edid);
++  if (ret)
++    return ret;
+ 
+ 	modes = xzalloc(sizeof(*modes) * timings->num_modes);
+ 
+@@ -363,7 +378,7 @@ static int dw_hdmi_qp_get_modes(struct dw_hdmi_qp *hdmi, struct display_timings
+ 			if (valid)
+ 				native_mode = j;
+ 			else
+-				dev_err(hdmi->dev, "native mode is invlid\n");
++				dev_err(hdmi->dev, "native mode is invalid\n");
+ 		}
+ 
+ 		if (valid) {
+diff --git a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
+index 1c337c30..eea7270d 100644
+--- a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
++++ b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
+@@ -27,17 +27,22 @@
+ #define RK3588_GRF_SOC_CON2		0x0308
+ #define RK3588_HDMI0_HPD_INT_MSK	BIT(13)
+ #define RK3588_HDMI0_HPD_INT_CLR	BIT(12)
++#define RK3588_HDMI1_HPD_INT_MSK	BIT(15)
++#define RK3588_HDMI1_HPD_INT_CLR	BIT(14)
+ #define RK3588_GRF_SOC_CON7		0x031c
+ #define RK3588_SET_HPD_PATH_MASK	GENMASK(13, 12)
+ #define RK3588_GRF_SOC_STATUS1		0x0384
+ #define RK3588_HDMI0_LEVEL_INT		BIT(16)
++#define RK3588_HDMI1_LEVEL_INT		BIT(24)
+ #define RK3588_GRF_VO1_CON3		0x000c
++#define RK3588_GRF_VO1_CON6		0x0018
+ #define RK3588_SCLIN_MASK		BIT(9)
+ #define RK3588_SDAIN_MASK		BIT(10)
+ #define RK3588_MODE_MASK		BIT(11)
+ #define RK3588_I2S_SEL_MASK		BIT(13)
+ #define RK3588_GRF_VO1_CON9		0x0024
+ #define RK3588_HDMI0_GRANT_SEL		BIT(10)
++#define RK3588_HDMI1_GRANT_SEL		BIT(12)
+ 
+ #define HIWORD_UPDATE(val, mask)	((val) | (mask) << 16)
+ #define HOTPLUG_DEBOUNCE_MS		150
+@@ -46,25 +51,22 @@ struct rockchip_hdmi_qp {
+ 	struct device *dev;
+ 	struct regmap *regmap;
+ 	struct regmap *vo_regmap;
+-	struct clk *ref_clk;
+ 	struct dw_hdmi_qp *hdmi;
+ 	struct phy *phy;
+ 	struct gpio_desc *enable_gpio;
++	int port_id;
+ };
+ 
+ static int dw_hdmi_qp_rk3588_mode_set(struct dw_hdmi_qp *dw_hdmi, void *data,
+ 				      const struct drm_display_mode *mode)
+ {
+ 	struct rockchip_hdmi_qp *hdmi = data;
+-	long rate;
++
++	dev_err(hdmi->dev, "dw_hdmi_qp_rk3588_mode_set mode->clock: %d\n", mode->clock);
+ 
+ 	/* Unconditionally switch to TMDS as FRL is not yet supported */
+ 	gpiod_set_value(hdmi->enable_gpio, 1);
+ 
+-	rate = clk_round_rate(hdmi->ref_clk, mode->clock * 1000);
+-
+-	clk_set_rate(hdmi->ref_clk, rate);
+-
+ 	/*
+ 	 * FIXME: Temporary workaround to pass pixel clock rate
+ 	 * to the PHY driver until phy_configure_opts_hdmi
+@@ -72,7 +74,7 @@ static int dw_hdmi_qp_rk3588_mode_set(struct dw_hdmi_qp *dw_hdmi, void *data,
+ 	 * comment in rk_hdptx_phy_power_on() from
+ 	 * drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+ 	 */
+-	phy_set_bus_width(hdmi->phy, rate / 100);
++	phy_set_bus_width(hdmi->phy, mode->clock * 10);
+ 
+ 	return 0;
+ }
+@@ -99,20 +101,24 @@ dw_hdmi_qp_rk3588_read_hpd(struct dw_hdmi_qp *dw_hdmi, void *data)
+ 	u32 val;
+ 
+ 	regmap_read(hdmi->regmap, RK3588_GRF_SOC_STATUS1, &val);
++	val &= hdmi->port_id ? RK3588_HDMI1_LEVEL_INT : RK3588_HDMI0_LEVEL_INT;
+ 
+-	return val & RK3588_HDMI0_LEVEL_INT ?
+-		connector_status_connected : connector_status_disconnected;
++	return val ? connector_status_connected : connector_status_disconnected;
+ }
+ 
+ static void dw_hdmi_qp_rk3588_setup_hpd(struct dw_hdmi_qp *dw_hdmi, void *data)
+ {
+ 	struct rockchip_hdmi_qp *hdmi = (struct rockchip_hdmi_qp *)data;
++	u32 val;
+ 
+-	regmap_write(hdmi->regmap,
+-		     RK3588_GRF_SOC_CON2,
+-		     HIWORD_UPDATE(RK3588_HDMI0_HPD_INT_CLR,
+-				   RK3588_HDMI0_HPD_INT_CLR |
+-				   RK3588_HDMI0_HPD_INT_MSK));
++	if (hdmi->port_id)
++		val = HIWORD_UPDATE(RK3588_HDMI1_HPD_INT_CLR,
++				    RK3588_HDMI1_HPD_INT_CLR | RK3588_HDMI1_HPD_INT_MSK);
++	else
++		val = HIWORD_UPDATE(RK3588_HDMI0_HPD_INT_CLR,
++				    RK3588_HDMI0_HPD_INT_CLR | RK3588_HDMI0_HPD_INT_MSK);
++
++	regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON2, val);
+ }
+ 
+ static const struct dw_hdmi_qp_phy_ops rk3588_hdmi_phy_ops = {
+@@ -154,6 +160,9 @@ static int dw_hdmi_qp_rockchip_probe(struct device *dev)
+ 	plat_data.phy_data = hdmi;
+ 	hdmi->dev = dev;
+ 
++  // FIXME check address!
++  hdmi->port_id = 1;
++
+ 	hdmi->regmap = syscon_regmap_lookup_by_phandle(dev->of_node,
+ 						       "rockchip,grf");
+ 	if (IS_ERR(hdmi->regmap)) {
+@@ -179,7 +188,6 @@ static int dw_hdmi_qp_rockchip_probe(struct device *dev)
+ 			return ret;
+ 		}
+ 	}
+-	hdmi->ref_clk = clk;
+ 
+ 	hdmi->enable_gpio = gpiod_get_optional(hdmi->dev, "enable",
+ 						    GPIOD_OUT_HIGH);
+@@ -201,19 +209,30 @@ static int dw_hdmi_qp_rockchip_probe(struct device *dev)
+ 	      HIWORD_UPDATE(RK3588_SDAIN_MASK, RK3588_SDAIN_MASK) |
+ 	      HIWORD_UPDATE(RK3588_MODE_MASK, RK3588_MODE_MASK) |
+ 	      HIWORD_UPDATE(RK3588_I2S_SEL_MASK, RK3588_I2S_SEL_MASK);
+-	regmap_write(hdmi->vo_regmap, RK3588_GRF_VO1_CON3, val);
++	regmap_write(hdmi->vo_regmap,
++		     hdmi->port_id ? RK3588_GRF_VO1_CON6 : RK3588_GRF_VO1_CON3,
++		     val);
+ 
+ 	val = HIWORD_UPDATE(RK3588_SET_HPD_PATH_MASK,
+ 			    RK3588_SET_HPD_PATH_MASK);
+ 	regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON7, val);
+ 
+-	val = HIWORD_UPDATE(RK3588_HDMI0_GRANT_SEL,
+-			    RK3588_HDMI0_GRANT_SEL);
+-	regmap_write(hdmi->vo_regmap, RK3588_GRF_VO1_CON9, val);
++  if (hdmi->port_id) {
++    val = HIWORD_UPDATE(RK3588_HDMI0_GRANT_SEL,
++                        RK3588_HDMI0_GRANT_SEL);
++    regmap_write(hdmi->vo_regmap, RK3588_GRF_VO1_CON9, val);
+ 
+-	val = HIWORD_UPDATE(RK3588_HDMI0_HPD_INT_MSK, RK3588_HDMI0_HPD_INT_MSK);
+-	regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON2, val);
++    val = HIWORD_UPDATE(RK3588_HDMI0_HPD_INT_MSK, RK3588_HDMI0_HPD_INT_MSK);
++    regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON2, val);
++  } else {
++    val = HIWORD_UPDATE(RK3588_HDMI1_GRANT_SEL,
++                        RK3588_HDMI1_GRANT_SEL);
++    regmap_write(hdmi->vo_regmap, RK3588_GRF_VO1_CON9, val);
+ 
++    val = HIWORD_UPDATE(RK3588_HDMI1_HPD_INT_MSK, RK3588_HDMI1_HPD_INT_MSK);
++    regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON2, val);
++  }
++  
+ 	hdmi->hdmi = dw_hdmi_qp_bind(dev, &plat_data);
+ 	if (IS_ERR(hdmi->hdmi)) {
+ 		ret = PTR_ERR(hdmi->hdmi);
+diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
+index 7593189e..1b3cf91e 100644
+--- a/drivers/video/rockchip/rockchip_drm_vop2.c
++++ b/drivers/video/rockchip/rockchip_drm_vop2.c
+@@ -4,6 +4,8 @@
+  * Author: Andy Yan <andy.yan@rock-chips.com>
+  */
+ 
++#define DEBUG
++
+ #include <linux/bitfield.h>
+ #include <linux/clk.h>
+ #include <linux/iopoll.h>
+@@ -160,6 +162,7 @@ struct vop2_win {
+ struct vop2_video_port {
+ 	struct vop2 *vop2;
+ 	struct clk *dclk;
++	struct clk *dclk_src;
+ 	unsigned int id;
+ 	const struct vop2_video_port_data *data;
+ 
+@@ -219,6 +222,9 @@ struct vop2 {
+ 	struct clk *hclk;
+ 	struct clk *aclk;
+ 	struct clk *pclk;
++	struct clk *pll_hdmiphy0;
++	struct clk *pll_hdmiphy1;
++
+ 
+ 	/* optional internal rgb encoder */
+ 	struct rockchip_rgb *rgb;
+@@ -227,6 +233,9 @@ struct vop2 {
+ 	struct vop2_win win[];
+ };
+ 
++#define VOP2_MAX_DCLK_RATE		600000000
++
++
+ #define vop2_output_if_is_hdmi(x)	((x) == ROCKCHIP_VOP2_EP_HDMI0 || \
+ 					 (x) == ROCKCHIP_VOP2_EP_HDMI1)
+ 
+@@ -521,6 +530,9 @@ static void vop2_crtc_atomic_disable(struct vop2_video_port *vp)
+ 
+ 	vop2_vp_write(vp, RK3568_VP_DSP_CTRL, RK3568_VP_DSP_CTRL__STANDBY);
+ 
++	if (vp->dclk_src)
++		clk_set_parent(vp->dclk, vp->dclk_src);
++
+ 	clk_disable_unprepare(vp->dclk);
+ 
+ 	vop2->enable_count--;
+@@ -759,7 +771,7 @@ static unsigned long rk3588_calc_cru_cfg(struct vop2_video_port *vp, int id,
+ 					 u32 crtc_clock)
+ {
+ 	struct vop2 *vop2 = vp->vop2;
+-	unsigned long v_pixclk = crtc_clock * 1000LL; /* video timing pixclk */
++	unsigned long v_pixclk = crtc_clock*1000LL; /* video timing pixclk */
+ 	unsigned long dclk_core_rate = v_pixclk >> 2;
+ 	unsigned long dclk_rate = v_pixclk;
+ 	unsigned long dclk_out_rate;
+@@ -1009,7 +1021,7 @@ static void vop2_crtc_atomic_enable(struct vop2_video_port *vp,
+ 	u32 val, polflags;
+ 	int ret;
+ 
+-	dev_dbg(vop2->dev, "Update mode to %dx%dp%d, type: %d for vp%d\n",
++	dev_info(vop2->dev, "Update mode to %dx%dp%d, type: %d for vp%d\n",
+ 		hdisplay, vdisplay,
+ 		drm_mode_vrefresh(mode), vcstate->output_type, vp->id);
+ 
+@@ -1038,9 +1050,20 @@ static void vop2_crtc_atomic_enable(struct vop2_video_port *vp,
+ 	 * process multi(1/2/4/8) pixels per cycle, so the dclk feed by the
+ 	 * system cru may be the 1/2 or 1/4 of mode->clock.
+ 	 */
+-	clock = vop2_set_intf_mux(vp, vp->crtc_endpoint_id, polflags, mode->clock * 1000);
+-	if (!clock)
++	dev_info(vop2->dev, "mode clock: %u\n", mode->clock);
++  
++	clock = vop2_set_intf_mux(vp, vp->crtc_endpoint_id, polflags, mode->clock);
++	if (!clock) {
++    dev_err(vop2->dev, "vop2_set_intf_mux failed!\n");
+ 		return;
++	}
++	dev_info(vop2->dev, "vop2_set_intf_mux ok.\n");
++	dev_info(vop2->dev, "htotal: %d\n", htotal);
++	dev_info(vop2->dev, "hact_st: %d\n", hact_st);
++	dev_info(vop2->dev, "hact_end: %d\n", hact_end);
++	dev_info(vop2->dev, "vtotal: %d\n", vtotal);
++	dev_info(vop2->dev, "vact_st: %d\n", vact_st);
++	dev_info(vop2->dev, "vact_end: %d\n", vact_end);
+ 
+ 	out_mode = vcstate->output_mode;
+ 
+@@ -1072,6 +1095,33 @@ static void vop2_crtc_atomic_enable(struct vop2_video_port *vp,
+ 
+ 	vop2_vp_write(vp, RK3568_VP_MIPI_CTRL, 0);
+ 
++	/*
++	 * Switch to HDMI PHY PLL as DCLK source for display modes up
++	 * to 4K@60Hz, if available, otherwise keep using the system CRU.
++	 */
++	if ((vop2->pll_hdmiphy0 || vop2->pll_hdmiphy1) && clock <= VOP2_MAX_DCLK_RATE) {
++		if (vop2->pll_hdmiphy0 && vp->crtc_endpoint_id == ROCKCHIP_VOP2_EP_HDMI0) {
++			if (!vp->dclk_src)
++				vp->dclk_src = clk_get_parent(vp->dclk);
++
++			ret = clk_set_parent(vp->dclk, vop2->pll_hdmiphy0);
++			if (ret < 0)
++				dev_err(vop2->dev,
++						"Could not switch to HDMI0 PHY PLL: %d\n", ret);
++		}
++		if (vop2->pll_hdmiphy1 && vp->crtc_endpoint_id == ROCKCHIP_VOP2_EP_HDMI1) {
++			if (!vp->dclk_src) {
++				vp->dclk_src = clk_get_parent(vp->dclk);
++			}
++
++			ret = clk_set_parent(vp->dclk, vop2->pll_hdmiphy1);
++			if (ret < 0)
++				dev_err(vop2->dev,
++						"Could not switch to HDMI1 PHY PLL: %d\n", ret);
++		}
++	}
++
++
+ 	clk_set_rate(vp->dclk, clock);
+ 
+ 	vop2_post_config(vp, mode);
+@@ -1592,6 +1642,9 @@ static int vop2_register_plane(struct vop2_video_port *vp, struct vop2_win *win)
+ 	info->dev.parent = vop2->dev;
+ 
+ 	if (win->type == DRM_PLANE_TYPE_PRIMARY) {
++    
++    dev_err(vop2->dev, "vpl_ioctl to vp.vpl->node: %p vp_id: %d\n", &vp->vpl.node, vp->id);
++  
+ 		ret = vpl_ioctl(&vp->vpl, vp->id, VPL_GET_VIDEOMODES, &info->modes);
+ 		if (ret) {
+ 			dev_err(vop2->dev, "failed to get modes: %pe\n", ERR_PTR(ret));
+@@ -2028,6 +2081,19 @@ int vop2_bind(struct device *dev)
+ 		return dev_err_probe(vop2->dev, PTR_ERR(vop2->pclk),
+ 				     "failed to get pclk source\n");
+ 
++	vop2->pll_hdmiphy0 = clk_get_optional(vop2->dev, "pll_hdmiphy0");
++	if (IS_ERR(vop2->pll_hdmiphy0)) {
++		dev_err(vop2->dev, "failed to get pll_hdmiphy0\n");
++		return PTR_ERR(vop2->pll_hdmiphy0);
++	}
++
++	vop2->pll_hdmiphy1 = clk_get_optional(vop2->dev, "pll_hdmiphy1");
++	if (IS_ERR(vop2->pll_hdmiphy1))
++		return dev_err_probe(vop2->dev, PTR_ERR(vop2->pll_hdmiphy1),
++				     "failed to get pll_hdmiphy1\n");
++
++
++
+ 	ret = vop2_create_crtcs(vop2);
+ 	if (ret)
+ 		return ret;
+diff --git a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
+index 9052e0d5..5f708ed1 100644
+--- a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
++++ b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
+@@ -2,6 +2,7 @@
+ /*
+  * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
+  * Copyright (c) 2024 MNT Research GmbH
++ *
+  */
+ 
+ /dts-v1/;
+@@ -9,18 +10,18 @@
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/input/input.h>
+ #include <dt-bindings/pinctrl/rockchip.h>
+-#include <dt-bindings/soc/rockchip,vop2.h>
+ #include <dt-bindings/usb/pd.h>
+-
+-#include "rk3588-firefly-icore-3588q.dtsi"
++#include <dt-bindings/soc/rockchip,vop2.h>
++#include "rk3588.dtsi"
+ 
+ / {
+-	model = "MNT Reform 2 with RCORE RK3588 Module";
+-	compatible = "mntre,reform2-rcore", "firefly,icore-3588q", "rockchip,rk3588";
+-	chassis-type = "laptop";
++	model = "MNT Reform 2 with RCORE-DSI RK3588 Module";
++	compatible = "mntre,reform2-rcore-dsi", "firefly,icore3588q", "rockchip,rk3588";
+ 
+ 	aliases {
+ 		ethernet0 = &gmac0;
++		serial2 = &uart2;
++		mmc0 = &sdhci;
+ 		mmc1 = &sdmmc;
+ 	};
+ 
+@@ -28,51 +29,69 @@ chosen {
+ 		stdout-path = "serial2:1500000n8";
+ 	};
+ 
++	analog-sound {
++		compatible = "audio-graph-card";
++		label = "rk3588-wm8960";
++
++		widgets =
++			"Headphone", "Headphone Jack",
++			"Microphone", "Mic Jack",
++			"Speaker", "Ext Spk";
++
++		routing =
++			"Headphone Jack", "HP_L",
++			"Headphone Jack", "HP_R",
++			"Ext Spk", "SPK_LP",
++			"Ext Spk", "SPK_LN",
++			"Ext Spk", "SPK_RP",
++			"Ext Spk", "SPK_RN",
++			"LINPUT1", "Mic Jack",
++			"Mic Jack", "MICB";
++
++		dais = <&i2s0_8ch_p0>;
++	};
++
+ 	backlight: backlight {
+ 		compatible = "pwm-backlight";
+-		brightness-levels = <0 8 16 32 64 128 160 200 255>;
+-		default-brightness-level = <128>;
++		pwms = <&pwm8 0 50000 0>;
+ 		enable-gpios = <&gpio2 RK_PB5 GPIO_ACTIVE_HIGH>;
+-		pwms = <&pwm8 0 10000 0>;
++		brightness-levels = <0 1000>;
++		default-brightness-level = <500>;
++		num-interpolated-steps = <100>;
++		pinctrl-0 = <&backlight_enable>;
++		pinctrl-names = "default";
+ 	};
+ 
+-	gmac0_clkin: external-gmac0-clock {
+-		compatible = "fixed-clock";
+-		#clock-cells = <0>;
+-		clock-frequency = <125000000>;
+-		clock-output-names = "gmac0_clkin";
+-	};
+-
+-	pcie30_avdd1v8: regulator-pcie30-avdd1v8 {
++	pcie30_avdd1v8: pcie30-avdd1v8 {
+ 		compatible = "regulator-fixed";
++		regulator-name = "pcie30_avdd1v8";
+ 		regulator-boot-on;
+ 		regulator-always-on;
+ 		regulator-min-microvolt = <1800000>;
+ 		regulator-max-microvolt = <1800000>;
+-		regulator-name = "pcie30_avdd1v8";
+ 		vin-supply = <&avcc_1v8_s0>;
+ 	};
+ 
+-	pcie30_avdd0v75: regulator-pcie30-avdd0v75 {
++	pcie30_avdd0v75: pcie30-avdd0v75 {
+ 		compatible = "regulator-fixed";
+-		regulator-always-on;
++		regulator-name = "pcie30_avdd0v75";
+ 		regulator-boot-on;
++		regulator-always-on;
+ 		regulator-min-microvolt = <750000>;
+ 		regulator-max-microvolt = <750000>;
+-		regulator-name = "pcie30_avdd0v75";
+ 		vin-supply = <&avdd_0v75_s0>;
+ 	};
+ 
+-	vcc12v_dcin: regulator-vcc12v-dcin {
++	vcc12v_dcin: vcc12v-dcin-regulator {
+ 		compatible = "regulator-fixed";
++		regulator-name = "vcc12v_dcin";
+ 		regulator-always-on;
+ 		regulator-boot-on;
+ 		regulator-min-microvolt = <12000000>;
+ 		regulator-max-microvolt = <12000000>;
+-		regulator-name = "vcc12v_dcin";
+ 	};
+ 
+-	vcc_1v1_nldo_s3: regulator-vcc-1v1-nldo-s3 {
++	vcc_1v1_nldo_s3: vcc-1v1-nldo-s3 {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "vcc_1v1_nldo_s3";
+ 		regulator-always-on;
+@@ -82,42 +101,52 @@ vcc_1v1_nldo_s3: regulator-vcc-1v1-nldo-s3 {
+ 		vin-supply = <&vcc5v0_sys>;
+ 	};
+ 
+-	vcc3v3_pcie30: regulator-vcc3v3-pcie30 {
++	vcc3v3_pcie30: vcc3v3-pcie30 {
+ 		compatible = "regulator-fixed";
+-		regulator-always-on;
+-		regulator-boot-on;
++		regulator-name = "vcc3v3_pcie30";
+ 		regulator-min-microvolt = <3300000>;
+ 		regulator-max-microvolt = <3300000>;
+-		regulator-name = "vcc3v3_pcie30";
++		regulator-boot-on;
++		regulator-always-on;
+ 		vin-supply = <&vcc12v_dcin>;
+ 	};
+ 
+-	vcc5v0_host: regulator-vcc5v0-host {
++	vcc5v0_host: vcc5v0-host {
+ 		compatible = "regulator-fixed";
+-		regulator-always-on;
+-		regulator-boot-on;
+-		regulator-min-microvolt = <5000000>;
+-		regulator-max-microvolt = <5000000>;
+ 		regulator-name = "vcc5v0_host";
+-	};
+-
+-	vcc5v0_sys: regulator-vcc5v0-sys {
+-		compatible = "regulator-fixed";
+-		regulator-always-on;
+ 		regulator-boot-on;
++		regulator-always-on;
+ 		regulator-min-microvolt = <5000000>;
+ 		regulator-max-microvolt = <5000000>;
++	};
++
++	vcc5v0_sys: vcc5v0-sys {
++		compatible = "regulator-fixed";
+ 		regulator-name = "vcc5v0_sys";
+-		vin-supply = <&vcc12v_dcin>;
+-	};
+-
+-	vcc5v0_usb: regulator-vcc5v0-usb {
+-		compatible = "regulator-fixed";
+ 		regulator-always-on;
+ 		regulator-boot-on;
+ 		regulator-min-microvolt = <5000000>;
+ 		regulator-max-microvolt = <5000000>;
++		vin-supply = <&vcc12v_dcin>;
++	};
++
++	vcc5v0_usb: vcc5v0-usb {
++		compatible = "regulator-fixed";
+ 		regulator-name = "vcc5v0_usb";
++		regulator-always-on;
++		regulator-boot-on;
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		vin-supply = <&vcc12v_dcin>;
++	};
++
++	vcc1v2_eth: vcc1v2-eth {
++		compatible = "regulator-fixed";
++		regulator-name = "vcc1v2";
++		regulator-always-on;
++		regulator-boot-on;
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
+ 		vin-supply = <&vcc12v_dcin>;
+ 	};
+ };
+@@ -126,18 +155,80 @@ &combphy0_ps {
+ 	status = "okay";
+ };
+ 
++&combphy1_ps {
++	status = "okay";
++};
++
++&combphy2_psu {
++	status = "okay";
++};
++
++&cpu_b0 {
++	cpu-supply = <&vdd_cpu_big0_s0>;
++	mem-supply = <&vdd_cpu_big0_s0>;
++};
++
++&cpu_b1 {
++	cpu-supply = <&vdd_cpu_big0_s0>;
++	mem-supply = <&vdd_cpu_big0_s0>;
++};
++
++&cpu_b2 {
++	cpu-supply = <&vdd_cpu_big1_s0>;
++	mem-supply = <&vdd_cpu_big1_s0>;
++};
++
++&cpu_b3 {
++	cpu-supply = <&vdd_cpu_big1_s0>;
++	mem-supply = <&vdd_cpu_big1_s0>;
++};
++
++&cpu_l0 {
++	cpu-supply = <&vdd_cpu_lit_s0>;
++	mem-supply = <&vdd_cpu_lit_mem_s0>;
++};
++
++&cpu_l1 {
++	cpu-supply = <&vdd_cpu_lit_s0>;
++	mem-supply = <&vdd_cpu_lit_mem_s0>;
++};
++
++&cpu_l2 {
++	cpu-supply = <&vdd_cpu_lit_s0>;
++	mem-supply = <&vdd_cpu_lit_mem_s0>;
++};
++
++&cpu_l3 {
++	cpu-supply = <&vdd_cpu_lit_s0>;
++	mem-supply = <&vdd_cpu_lit_mem_s0>;
++};
++
++&display_subsystem {
++	clocks = <&hdptxphy0>, <&hdptxphy1>;
++	clock-names = "pll_hdmiphy0", "pll_hdmiphy1";
++};
++
+ &gmac0 {
+ 	clock_in_out = "output";
+ 	phy-handle = <&rgmii_phy>;
+-	phy-mode = "rgmii-id";
++	phy-mode = "rgmii";
++	phy-supply = <&vcc1v2_eth>;
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&gmac0_miim
+-		     &gmac0_tx_bus2
+-		     &gmac0_rx_bus2
+-		     &gmac0_rgmii_clk
+-		     &gmac0_rgmii_bus
+-		     &gmac0_clkinout
+-		     &eth_phy_reset>;
++		&gmac0_tx_bus2
++		&gmac0_rx_bus2
++		&gmac0_rgmii_clk
++		&gmac0_rgmii_bus
++		&eth0_pins
++		&eth_phy_reset>;
++
++	tx_delay = <0x10>;
++	rx_delay = <0x10>;
++
++	snps,reset-active-low;
++	snps,reset-delays-us = <0 10000 100000>;
++	snps,reset-gpio = <&gpio3 RK_PC7 GPIO_ACTIVE_LOW>;
++
+ 	status = "okay";
+ };
+ 
+@@ -147,6 +238,12 @@ &gpu {
+ 	status = "okay";
+ };
+ 
++&pd_gpu {
++	status = "okay";
++};
++
++/* internal HDMI */
++/* TODO: disable when HPD pulldown not fitted */
+ &hdmi0 {
+ 	frl-enable-gpios = <&gpio4 RK_PA0 GPIO_ACTIVE_LOW>;
+ 	pinctrl-0 = <&hdmim0_tx0_cec &hdmim0_tx0_hpd
+@@ -165,10 +262,173 @@ &hdptxphy0 {
+ 	status = "okay";
+ };
+ 
++&hdmi1 {
++	/* external HDMI */
++	enable-gpios = <&gpio4 RK_PB4 GPIO_ACTIVE_HIGH>;
++	status = "okay";
++
++	pinctrl-names = "default";
++	pinctrl-0 = <&hdmim2_tx1_cec &hdmim1_tx1_hpd &hdmim1_tx1_scl &hdmim1_tx1_sda>;
++};
++
++&hdmi1_sound {
++	status = "okay";
++};
++
++&i2s6_8ch {
++	status = "okay";
++};
++
++&hdmi1_in {
++	hdmi1_in_vp0: endpoint {
++		remote-endpoint = <&vp0_out_hdmi1>;
++	};
++};
++
++&hdptxphy1 {
++	status = "okay";
++};
++
++&i2c0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2c0m2_xfer>;
++	status = "okay";
++
++	vdd_cpu_big0_s0: vdd_cpu_big0_mem_s0: rk8602@42 {
++		compatible = "rockchip,rk8602";
++		reg = <0x42>;
++
++		vin-supply = <&vcc5v0_sys>;
++		fcs,suspend-voltage-selector = <1>;
++		rockchip,suspend-voltage-selector = <1>;
++
++		regulator-compatible = "rk860x-reg";
++		regulator-name = "vdd_cpu_big0_s0";
++		regulator-min-microvolt = <0x86470>;
++		regulator-max-microvolt = <0x100590>;
++		regulator-ramp-delay = <0x8fc>;
++		regulator-boot-on;
++		regulator-always-on;
++
++		regulator-state-mem {
++			regulator-off-in-suspend;
++		};
++	};
++
++	vdd_cpu_big1_s0: vdd_cpu_big1_mem_s0: rk8603@43 {
++		compatible = "rockchip,rk8602", "rockchip,rk8603";
++		reg = <0x43>;
++
++		vin-supply = <&vcc5v0_sys>;
++		fcs,suspend-voltage-selector = <1>;
++		rockchip,suspend-voltage-selector = <1>;
++
++		regulator-compatible = "rk860x-reg";
++		regulator-name = "vdd_cpu_big1_s0";
++		regulator-min-microvolt = <550000>;
++		regulator-max-microvolt = <1050000>;
++		regulator-ramp-delay = <2300>;
++		regulator-boot-on;
++		regulator-always-on;
++
++		regulator-state-mem {
++			regulator-off-in-suspend;
++		};
++	};
++};
++
++&i2c1 {
++  pinctrl-names = "default";
++	pinctrl-0 = <&i2c1m2_xfer>;
++	status = "okay";
++
++	vdd_npu_s0: vdd_npu_mem_s0: regulator@42 {
++		compatible = "rockchip,rk8602";
++		reg = <0x42>;
++		fcs,suspend-voltage-selector = <1>;
++		regulator-name = "vdd_npu_s0";
++		regulator-always-on;
++		regulator-boot-on;
++		regulator-min-microvolt = <550000>;
++		regulator-max-microvolt = <950000>;
++		regulator-ramp-delay = <2300>;
++		vin-supply = <&vcc5v0_sys>;
++
++		regulator-state-mem {
++			regulator-off-in-suspend;
++		};
++	};
++};
++
+ &i2c6 {
++	status = "okay";
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&i2c6m0_xfer>;
+-	status = "okay";
++
++	edp_bridge: bridge@2c {
++		compatible = "ti,sn65dsi86";
++		reg = <0x2c>;
++		/* not actually connected on RCORE R1, will be fixed in RCORE R2. */
++		/* for RCORE R1, remove resistor R82 from MREF motherboard (it pulls down the reset). */
++		enable-gpios = <&gpio0 RK_PC0 GPIO_ACTIVE_HIGH>;
++		vccio-supply = <&vcc_1v8_s3>;
++		vpll-supply = <&vcc_1v8_s3>;
++		vcca-supply = <&avdd_1v2_s0>;
++		vcc-supply = <&avdd_1v2_s0>;
++		status = "okay";
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@0 {
++				reg = <0>;
++
++				edp_bridge_in: endpoint {
++					remote-endpoint = <&dsi1_out_bridge>;
++				};
++			};
++
++			port@1 {
++				reg = <1>;
++
++				edp_bridge_out: endpoint {
++					remote-endpoint = <&panel_in>;
++				};
++			};
++		};
++
++		aux-bus {
++			panel: panel {
++				compatible = "innolux,n125hce-gn1";
++				power-supply = <&vcc3v3_pcie30>;
++				backlight = <&backlight>;
++				no-hpd;
++
++				port {
++					panel_in: endpoint {
++						remote-endpoint = <&edp_bridge_out>;
++					};
++				};
++			};
++		};
++	};
++
++	wm8960: codec@1a {
++		compatible = "wlf,wm8960";
++		reg = <0x1a>;
++		clocks = <&cru I2S0_8CH_MCLKOUT>;
++		clock-names = "mclk";
++		assigned-clocks = <&cru I2S0_8CH_MCLKOUT>;
++		assigned-clock-rates = <12288000>;
++		#sound-dai-cells = <0>;
++
++		port {
++			wm8960_p0: endpoint {
++				remote-endpoint = <&i2s0_8ch_p0_0>;
++			};
++		};
++	};
+ 
+ 	rtc@68 {
+ 		compatible = "nxp,pcf8523";
+@@ -176,10 +436,21 @@ rtc@68 {
+ 	};
+ };
+ 
+-&mdio0 {
+-	rgmii_phy: ethernet-phy@0 {
+-		compatible = "ethernet-phy-ieee802.3-c22";
+-		reg = <0x0>;
++&i2s0_8ch {
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2s0_lrck
++		     &i2s0_mclk
++		     &i2s0_sclk
++		     &i2s0_sdi0
++		     &i2s0_sdo0>;
++	status = "okay";
++
++	i2s0_8ch_p0: port {
++		i2s0_8ch_p0_0: endpoint {
++			dai-format = "i2s";
++			mclk-fs = <256>;
++			remote-endpoint = <&wm8960_p0>;
++		};
+ 	};
+ };
+ 
+@@ -187,6 +458,16 @@ &pcie2x1l2 {
+ 	pinctrl-0 = <&pcie2_0_rst>;
+ 	pinctrl-names = "default";
+ 	reset-gpios = <&gpio3 RK_PD1 GPIO_ACTIVE_HIGH>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&pcie2_0_rst>;
++	status = "okay";
++};
++
++/* only for wifi/bt connector on RCORE R-2 */
++&pcie2x1l1 {
++	reset-gpios = <&gpio3 RK_PA0 GPIO_ACTIVE_HIGH>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&pcie2_1_rst>;
+ 	status = "okay";
+ };
+ 
+@@ -195,10 +476,11 @@ &pcie30phy {
+ };
+ 
+ &pcie3x4 {
+-	num-lanes = <1>;
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&pcie3_reset>;
+ 	reset-gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_HIGH>;
++	/* fixme only for mb3.0 */
++	num-lanes = <4>;
+ 	vpcie3v3-supply = <&vcc3v3_pcie30>;
+ 	status = "okay";
+ };
+@@ -233,6 +515,9 @@ eth_phy_reset: eth-phy-reset {
+ 			rockchip,pins = <3 RK_PC7 RK_FUNC_GPIO &pcfg_pull_none>;
+ 		};
+ 	};
++
++&i2c3 {
++	status = "okay";
+ };
+ 
+ &pwm8 {
+@@ -246,22 +531,484 @@ &saradc {
+ 	status = "okay";
+ };
+ 
++&tsadc {
++	status = "okay";
++};
++
++&sdhci {
++	bus-width = <8>;
++	no-sdio;
++	no-sd;
++	non-removable;
++	max-frequency = <150000000>;
++	mmc-hs400-1_8v;
++	mmc-hs400-enhanced-strobe;
++	status = "okay";
++};
++
+ &sdmmc {
+ 	bus-width = <4>;
+-	cap-sd-highspeed;
+-	cd-gpios = <&gpio0 RK_PA4 GPIO_ACTIVE_LOW>;
+-	disable-wp;
+ 	max-frequency = <40000000>;
+-	no-1-8-v;
++	no-sdio;
+ 	no-mmc;
+-	no-sdio;
+-	vmmc-supply = <&vcc3v3_pcie30>;
++	no-1-8-v;
++	cap-sd-highspeed;
+ 	vqmmc-supply = <&vcc3v3_pcie30>;
++	vmmc-supply = <&vcc3v3_pcie30>;
++	cd-gpios = <&gpio0 RK_PA4 GPIO_ACTIVE_LOW>;
++	// FIXME pinctrl?
++	disable-wp;
+ 	status = "okay";
+ };
+ 
+-&tsadc {
++&spi1 {
+ 	status = "okay";
++	assigned-clocks = <&cru CLK_SPI1>;
++	assigned-clock-rates = <200000000>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&spi1m2_cs0 &spi1m2_pins>;
++	num-cs = <1>;
++
++	spidev@0 {
++		compatible = "mntre,lpc11u24";
++		spi-max-frequency = <1000000>;
++		reg = <0>;
++	};
++};
++
++&spi2 {
++	status = "okay";
++	assigned-clocks = <&cru CLK_SPI2>;
++	assigned-clock-rates = <200000000>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&spi2m2_cs0 &spi2m2_pins>;
++	num-cs = <1>;
++
++	rk806single: pmic@0 {
++		compatible = "rockchip,rk806";
++		spi-max-frequency = <1000000>;
++		reg = <0x0>;
++
++		interrupt-parent = <&gpio0>;
++		interrupts = <7 IRQ_TYPE_LEVEL_LOW>;
++
++		pinctrl-names = "default", "pmic-power-off";
++		pinctrl-0 = <&pmic_pins>, <&rk806_dvs1_null>,
++			    <&rk806_dvs2_null>, <&rk806_dvs3_null>;
++		pinctrl-1 = <&rk806_dvs1_pwrdn>;
++
++		/* TODO: missing some thresholds */
++
++		pmic-reset-func = <1>;
++
++		vcc1-supply = <&vcc5v0_sys>;
++		vcc2-supply = <&vcc5v0_sys>;
++		vcc3-supply = <&vcc5v0_sys>;
++		vcc4-supply = <&vcc5v0_sys>;
++		vcc5-supply = <&vcc5v0_sys>;
++		vcc6-supply = <&vcc5v0_sys>;
++		vcc7-supply = <&vcc5v0_sys>;
++		vcc8-supply = <&vcc5v0_sys>;
++		vcc9-supply = <&vcc5v0_sys>;
++		vcc10-supply = <&vcc5v0_sys>;
++		vcc11-supply = <&vcc_2v0_pldo_s3>;
++		vcc12-supply = <&vcc5v0_sys>;
++		vcc13-supply = <&vcc_1v1_nldo_s3>;
++		vcc14-supply = <&vcc_1v1_nldo_s3>;
++		vcca-supply = <&vcc5v0_sys>;
++
++		#gpio-cells = <2>;
++		gpio-controller;
++
++		rk806_dvs1_null: dvs1-null-pins {
++			pins = "gpio_pwrctrl2";
++			function = "pin_fun0";
++		};
++
++		rk806_dvs1_slp: rk806_dvs1_slp {
++			pins = "gpio_pwrctrl1";
++			function = "pin_fun1";
++		};
++
++		rk806_dvs1_pwrdn: rk806_dvs1_pwrdn {
++			pins = "gpio_pwrctrl1";
++			function = "pin_fun2";
++		};
++
++		rk806_dvs1_rst: rk806_dvs1_rst {
++			pins = "gpio_pwrctrl1";
++			function = "pin_fun3";
++		};
++
++		rk806_dvs2_null: rk806_dvs2_null {
++			pins = "gpio_pwrctrl2";
++			function = "pin_fun0";
++		};
++
++		rk806_dvs2_slp: rk806_dvs2_slp {
++			pins = "gpio_pwrctrl2";
++			function = "pin_fun1";
++		};
++
++		rk806_dvs2_pwrdn: rk806_dvs2_pwrdn {
++			pins = "gpio_pwrctrl2";
++			function = "pin_fun2";
++		};
++
++		rk806_dvs2_rst: rk806_dvs2_rst {
++			pins = "gpio_pwrctrl2";
++			function = "pin_fun3";
++		};
++
++		rk806_dvs2_dvs: rk806_dvs2_dvs {
++			pins = "gpio_pwrctrl2";
++			function = "pin_fun4";
++		};
++
++		rk806_dvs2_gpio: rk806_dvs2_gpio {
++			pins = "gpio_pwrctrl2";
++			function = "pin_fun5";
++		};
++
++		rk806_dvs3_null: rk806_dvs3_null {
++			pins = "gpio_pwrctrl3";
++			function = "pin_fun0";
++		};
++
++		rk806_dvs3_slp: rk806_dvs3_slp {
++			pins = "gpio_pwrctrl3";
++			function = "pin_fun1";
++		};
++
++		rk806_dvs3_pwrdn: rk806_dvs3_pwrdn {
++			pins = "gpio_pwrctrl3";
++			function = "pin_fun2";
++		};
++
++		rk806_dvs3_rst: rk806_dvs3_rst {
++			pins = "gpio_pwrctrl3";
++			function = "pin_fun3";
++		};
++
++		rk806_dvs3_dvs: rk806_dvs3_dvs {
++			pins = "gpio_pwrctrl3";
++			function = "pin_fun4";
++		};
++
++		rk806_dvs3_gpio: rk806_dvs3_gpio {
++			pins = "gpio_pwrctrl3";
++			function = "pin_fun5";
++		};
++
++		regulators {
++			vdd_gpu_s0: vdd_gpu_mem_s0: dcdc-reg1 {
++				regulator-name = "vdd_gpu_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <550000>;
++				regulator-max-microvolt = <950000>;
++				regulator-ramp-delay = <12500>;
++				regulator-enable-ramp-delay = <400>;
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vdd_cpu_lit_s0: vdd_cpu_lit_mem_s0: dcdc-reg2 {
++				regulator-name = "vdd_cpu_lit_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <550000>;
++				regulator-max-microvolt = <950000>;
++				regulator-ramp-delay = <12500>;
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vdd_log_s0: dcdc-reg3 {
++				regulator-name = "vdd_log_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <675000>;
++				regulator-max-microvolt = <750000>;
++				regulator-ramp-delay = <12500>;
++				regulator-state-mem {
++					regulator-off-in-suspend;
++					regulator-suspend-microvolt = <750000>;
++				};
++			};
++
++			vdd_vdenc_s0: dcdc-reg4 {
++				regulator-name = "vdd_vdenc_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <550000>;
++				regulator-max-microvolt = <950000>;
++				regulator-init-microvolt = <750000>;
++				regulator-ramp-delay = <12500>;
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++
++			};
++
++			vdd_ddr_s0: dcdc-reg5 {
++				regulator-name = "vdd_ddr_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <675000>;
++				regulator-max-microvolt = <950000>;
++				regulator-ramp-delay = <12500>;
++				regulator-state-mem {
++					regulator-off-in-suspend;
++					regulator-suspend-microvolt = <850000>;
++				};
++
++			};
++
++			vdd2_ddr_s3: dcdc-reg6 {
++				regulator-name = "vdd2_ddr_s3";
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-on-in-suspend;
++				};
++			};
++
++			vcc_2v0_pldo_s3: dcdc-reg7 {
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <2000000>;
++				regulator-max-microvolt = <2000000>;
++				regulator-name = "vdd_2v0_pldo_s3";
++				regulator-state-mem {
++					regulator-on-in-suspend;
++					regulator-suspend-microvolt = <2000000>;
++				};
++			};
++
++			vcc_3v3_s3: dcdc-reg8 {
++				regulator-name = "vcc_3v3_s3";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <3300000>;
++				regulator-max-microvolt = <3300000>;
++
++				regulator-state-mem {
++					regulator-on-in-suspend;
++					regulator-suspend-microvolt = <3300000>;
++				};
++			};
++
++			vddq_ddr_s0: dcdc-reg9 {
++				regulator-name = "vddq_ddr_s0";
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vcc_1v8_s3: dcdc-reg10 {
++				regulator-name = "vcc_1v8_s3";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++
++				regulator-state-mem {
++					regulator-on-in-suspend;
++					regulator-suspend-microvolt = <1800000>;
++				};
++			};
++
++			avcc_1v8_s0: pldo-reg1 {
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-name = "avcc_1v8_s0";
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vcc_1v8_s0: pldo-reg2 {
++				regulator-name = "vcc_1v8_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++					regulator-suspend-microvolt = <1800000>;
++				};
++			};
++
++			avdd_1v2_s0: pldo-reg3 {
++				regulator-name = "avdd_1v2_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <1200000>;
++				regulator-max-microvolt = <1200000>;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vcc_3v3_s0: pldo-reg4 {
++				regulator-name = "vcc_3v3_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <3300000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-state-mem {
++					regulator-on-in-suspend;
++				};
++			};
++
++			vccio_sd_s0: pldo-reg5 {
++				regulator-name = "vccio_sd_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			pldo6_s3: pldo-reg6 {
++				regulator-name = "pldo6_s3";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++
++				regulator-state-mem {
++					regulator-on-in-suspend;
++					regulator-suspend-microvolt = <1800000>;
++				};
++			};
++
++			vdd_0v75_s3: nldo-reg1 {
++				regulator-name = "vdd_0v75_s3";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <750000>;
++				regulator-max-microvolt = <750000>;
++
++				regulator-state-mem {
++					regulator-on-in-suspend;
++					regulator-suspend-microvolt = <750000>;
++				};
++			};
++
++			vdd_ddr_pll_s0: nldo-reg2 {
++				regulator-name = "vdd_ddr_pll_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <850000>;
++				regulator-max-microvolt = <850000>;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++					regulator-suspend-microvolt = <850000>;
++				};
++			};
++
++			avdd_0v75_s0: nldo-reg3 {
++				regulator-name = "avdd_0v75_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <750000>;
++				regulator-max-microvolt = <750000>;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vdd_0v85_s0: nldo-reg4 {
++				regulator-name = "vdd_0v85_s0";
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <850000>;
++				regulator-max-microvolt = <850000>;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vdd_0v75_s0: nldo-reg5 {
++				regulator-always-on;
++				regulator-boot-on;
++				regulator-min-microvolt = <750000>;
++				regulator-max-microvolt = <750000>;
++				regulator-name = "vdd_0v75_s0";
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++		};
++	};
++};
++
++&mdio0 {
++	rgmii_phy: ethernet-phy@0 {
++		compatible = "ethernet-phy-ieee802.3-c22";
++		reg = <0x0>; /* 0 for KSZ9031RNX */
++	};
++};
++
++&pinctrl {
++	backlight {
++		backlight_enable: backlight-enable {
++			rockchip,pins = <2 RK_PB5 RK_FUNC_GPIO &pcfg_pull_none>;
++		};
++	};
++
++	pcie2 {
++		pcie2_0_rst: pcie2-0-reset {
++			rockchip,pins = <3 RK_PD1 RK_FUNC_GPIO &pcfg_pull_none>;
++		};
++	};
++
++	pcie2_1 {
++		pcie2_1_rst: pcie2-1-reset {
++			rockchip,pins = <3 RK_PA0 RK_FUNC_GPIO &pcfg_pull_none>;
++		};
++	};
++
++	pcie3 {
++		pcie3_reset: pcie3-reset {
++			rockchip,pins = <1 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>;
++		};
++	};
++
++	eth_phy {
++		eth_phy_reset: eth-phy-reset {
++			rockchip,pins = <3 RK_PC7 RK_FUNC_GPIO &pcfg_pull_none>;
++		};
++	};
++};
++
++&gpio4 {
++  /* there are no resistor straps for config options
++  like LED_MODE on RCORE R1, so use a GPIO hog
++  to configure the LED_MODE at PHY reset time */
++  eth-phy-strap-hog {
++    gpios = <RK_PC3 GPIO_ACTIVE_LOW>;
++    output-low;
++    line-name = "ETH PHY LED Mode Strap";
++    gpio-hog;
++  };
+ };
+ 
+ &u2phy0 {
+@@ -298,11 +1045,8 @@ &u2phy3_host {
+ 	status = "okay";
+ };
+ 
+-&usbdp_phy0 {
+-	status = "okay";
+-};
+-
+-&usbdp_phy1 {
++&uart2 {
++	pinctrl-0 = <&uart2m0_xfer>;
+ 	status = "okay";
+ };
+ 
+@@ -314,11 +1058,6 @@ &usb_host0_ohci {
+ 	status = "okay";
+ };
+ 
+-&usb_host0_xhci {
+-	dr_mode = "host";
+-	status = "okay";
+-};
+-
+ &usb_host1_ehci {
+ 	status = "okay";
+ };
+@@ -327,22 +1066,82 @@ &usb_host1_ohci {
+ 	status = "okay";
+ };
+ 
++&usbdp_phy0 {
++	status = "okay";
++};
++
++/*&usbdp_phy0_dp {
++	status = "okay";
++};
++
++&usbdp_phy0_u3 {
++	status = "okay";
++};*/
++
++&usbdp_phy1 {
++	status = "okay";
++};
++
++/*&usbdp_phy1_u3 {
++	status = "okay";
++};*/
++
++&usb_host0_xhci {
++	dr_mode = "host";
++	status = "okay";
++};
++
+ &usb_host1_xhci {
+ 	dr_mode = "host";
+ 	status = "okay";
+ };
+ 
+-&vop {
+-	status = "okay";
+-};
+-
+ &vop_mmu {
+ 	status = "okay";
+ };
+ 
++&vop {
++	status = "okay";
++};
++
++&vp0 {
++	vp0_out_hdmi1: endpoint@ROCKCHIP_VOP2_EP_HDMI1 {
++		reg = <ROCKCHIP_VOP2_EP_HDMI1>;
++		remote-endpoint = <&hdmi1_in_vp0>;
++	};
++};
++
+ &vp2 {
+ 	vp2_out_hdmi0: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
+ 		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
+ 		remote-endpoint = <&hdmi0_in_vp2>;
+ 	};
+ };
++
++&dsi1 {
++	rockchip,lane-rate = <936000>;
++	status = "disabled";
++};
++
++&dsi1_in {
++	dsi1_in_vp: endpoint {
++		remote-endpoint = <&vp_out_dsi1>;
++	};
++};
++
++&dsi1_out {
++	dsi1_out_bridge: endpoint {
++		remote-endpoint = <&edp_bridge_in>;
++	};
++};
++
++&mipidcphy1 {
++	status = "okay";
++};
++
++&vp3 {
++	vp_out_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
++		reg = <ROCKCHIP_VOP2_EP_MIPI1>;
++		remote-endpoint = <&dsi1_in_vp>;
++	};
++};
+-- 
+2.55.0
+

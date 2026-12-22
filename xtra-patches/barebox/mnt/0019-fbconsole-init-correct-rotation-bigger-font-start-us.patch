@@ -1,0 +1,28 @@
+From 40125f9610780f9b1a0d78a09baa609f594dc367 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Fri, 23 Jan 2026 22:16:55 +0100
+Subject: [PATCH 19/76] fbconsole init: correct rotation, bigger font, start
+ usb
+
+---
+ defaultenv/defaultenv-2-base/init/fbconsole | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/defaultenv/defaultenv-2-base/init/fbconsole b/defaultenv/defaultenv-2-base/init/fbconsole
+index 761730ca..436b4ee7 100644
+--- a/defaultenv/defaultenv-2-base/init/fbconsole
++++ b/defaultenv/defaultenv-2-base/init/fbconsole
+@@ -3,4 +3,8 @@
+ fb0.enable=1
+ msleep 200
+ fbconsole0.active=oe
+-fbconsole0.rotation=90
+\ No newline at end of file
++fbconsole0.rotation=270
++fbconsole0.font=TER16x32
++
++usb
++
+-- 
+2.55.0
+

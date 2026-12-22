@@ -1,0 +1,106 @@
+From 04fc9c4c4ae35a4fb952879d74a69a5324612a47 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Sun, 26 Oct 2025 00:47:44 +0200
+Subject: [PATCH 02/76] mnt-reform2-rk3588 fixups
+
+---
+ arch/arm/boards/mnt-reform2-rk3588/.gitignore |  1 +
+ arch/arm/boards/mnt-reform2-rk3588/lowlevel.c |  2 +-
+ arch/arm/dts/Makefile                         |  1 +
+ arch/arm/dts/rk3588-mnt-reform2.dts           | 41 +++++++++++++++++++
+ images/Makefile.rockchip                      |  1 +
+ 5 files changed, 45 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/.gitignore
+ create mode 100644 arch/arm/dts/rk3588-mnt-reform2.dts
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/.gitignore b/arch/arm/boards/mnt-reform2-rk3588/.gitignore
+new file mode 100644
+index 00000000..f458f794
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/.gitignore
+@@ -0,0 +1 @@
++sdram-init.bin
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
+index 8649fa6b..b65ab25c 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
++++ b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
+@@ -10,7 +10,7 @@
+ 
+ extern char __dtb_rk3588_mnt_reform2_start[];
+ 
+-ENTRY_FUNCTION(start_mnt_reform2, r0, r1, r2)
++ENTRY_FUNCTION(start_rk3588_mnt_reform2, r0, r1, r2)
+ {
+ 	putc_ll('>');
+ 
+diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
+index 14ec0077..23f9b42d 100644
+--- a/arch/arm/dts/Makefile
++++ b/arch/arm/dts/Makefile
+@@ -265,6 +265,7 @@ lwl-$(CONFIG_MACH_LS1021AIOT) += fsl-ls1021a-iot.dtb.o
+ lwl-$(CONFIG_MACH_NOVARQ_TACTICAL_1000) += novarq-tactical-1000.dtb.o
+ lwl-$(CONFIG_MACH_ZEDBOARD) += zynq-zed.dtb.o
+ lwl-$(CONFIG_MACH_MNT_REFORM) += imx8mq-mnt-reform2.dtb.o
++lwl-$(CONFIG_MACH_MNT_REFORM2_RK3588) += rk3588-mnt-reform2.dtb.o
+ lwl-$(CONFIG_MACH_VARISCITE_DT8MCUSTOMBOARD_IMX8MP) += imx8mp-var-dart-dt8mcustomboard.dtb.o
+ lwl-$(CONFIG_MACH_TQMA93XX) += imx93-tqma9352-mba93xxca.dtb.o \
+ 			       imx93-tqma9352-mba93xxla.dtb.o
+diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
+new file mode 100644
+index 00000000..824c0a82
+--- /dev/null
++++ b/arch/arm/dts/rk3588-mnt-reform2.dts
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * Copyright (c) 2021 Rockchip Electronics Co., Ltd.
++ * Copyright (c) 2024 MNT Research GmbH
++ *
++ */
++
++/dts-v1/;
++
++#include <arm64/rockchip/rk3588-mnt-reform2.dts>
++#include "rk3588.dtsi"
++#include <dt-bindings/pinctrl/rockchip.h>
++#include <dt-bindings/gpio/gpio.h>
++
++/ {
++	barebox,deep-probe;
++};
++
++&pcie3x4 {
++	/* Does not work in barebox (missing phy driver) */
++	status = "disabled";
++};
++
++&pcie30phy {
++	status = "disabled";
++};
++
++&pcie2x1l0 {
++	/* Does not work in barebox */
++	status = "disabled";
++};
++
++&usb_host0_ehci {
++	/* Does not work in barebox (missing phy driver) */
++	status = "disabled";
++};
++
++&usb_host1_ehci {
++	/* Does not work in barebox (missing phy driver) */
++	status = "disabled";
++};
+diff --git a/images/Makefile.rockchip b/images/Makefile.rockchip
+index 707a87c2..b9271ab8 100644
+--- a/images/Makefile.rockchip
++++ b/images/Makefile.rockchip
+@@ -54,3 +54,4 @@ $(call build_rockchip_image, CONFIG_MACH_RADXA_ROCK5, start_rock5t, radxa-rock5/
+ $(call build_rockchip_image, CONFIG_MACH_RADXA_CM3, start_radxa_cm3_io, radxa-cm3/sdram-init.bin, radxa-cm3-io)
+ $(call build_rockchip_image, CONFIG_MACH_WOLFVISION_PF5, start_rk3568_wolfvision_pf5, wolfvision-pf5/sdram-init.bin, rk3568-wolfvision-pf5)
+ $(call build_rockchip_image, CONFIG_MACH_XUNLONG_ORANGEPI_5_PLUS, start_orangepi_5_plus, xunlong-orangepi-5-plus/sdram-init.bin, orangepi_5_plus)
++$(call build_rockchip_image, CONFIG_MACH_MNT_REFORM2_RK3588, start_rk3588_mnt_reform2, mnt-reform2-rk3588/sdram-init.bin, mnt-reform2-rk3588)
+-- 
+2.55.0
+

@@ -1,0 +1,89 @@
+From b334eeff989097d2a3098d5b513c40dcb21c1c7e Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
+ <sigrid@ftrv.se>
+Date: Sun, 13 Dec 2026 22:27:54 +0100
+Subject: [PATCH 74/76] input: usb_kbd: emulate modifier key states on
+ keyboards with a broken boot protocol
+
+---
+ drivers/input/usb_kbd.c | 34 +++++++++++++++++++++++++++++++---
+ 1 file changed, 31 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/input/usb_kbd.c b/drivers/input/usb_kbd.c
+index 14a54bf3..4fd4c307 100644
+--- a/drivers/input/usb_kbd.c
++++ b/drivers/input/usb_kbd.c
+@@ -46,12 +46,17 @@ struct usb_kbd_pdata {
+ 	struct usb_endpoint_descriptor *ep;
+ 	int (*do_poll)(struct usb_kbd_pdata *);
+ 	struct input_device input;
++	uint8_t		fakemod;
+ };
+ 
++#define IS_MODIFIER(code) ((code) >= 0xe0 && (code) <= 0xe6)
++
+ static void usb_kbd_release_all_keys(struct usb_kbd_pdata *data)
+ {
+ 	int i;
+ 
++	data->fakemod = 0;
++
+ 	for (i = 0; i <= KEY_MAX; i++)
+ 		input_report_key_event(&data->input, i, 0);
+ }
+@@ -93,6 +98,7 @@ static void usb_kbd_poll(void *arg)
+ {
+ 	struct usb_kbd_pdata *data = arg;
+ 	struct usb_device *usbdev = data->usbdev;
++	uint8_t modifier, modset, modclr;
+ 	int ret, i;
+ 
+ 	ret = data->do_poll(data);
+@@ -112,11 +118,32 @@ static void usb_kbd_poll(void *arg)
+ 
+ 	pr_debug("%s: new report: %016llx\n", __func__, *((volatile uint64_t *)data->new));
+ 
++	/*
++	 * Broken boot protocol - modifiers are reported separately as normal keys.
++	 * Turn them into correct modifiers bitmask so that shifted keys work correctly.
++	 * The keyboard on the MNT Reform (classic) is one example where it happens.
++	 */
++	modifier = data->new[0];
++	modset = modclr = 0;
++	for (i = 2; i < 8; i++) {
++		if (IS_MODIFIER(data->new[i]) &&
++		    memscan(data->old + 2, data->new[i], 6) == data->old + 8)
++			modset |= 1 << (data->new[i] - 224);
++		if (IS_MODIFIER(data->old[i]) &&
++		    memscan(data->new + 2, data->old[i], 6) == data->new + 8)
++			modclr |= 1 << (data->old[i] - 224);
++	}
++	data->fakemod |= modset;
++	data->fakemod &= ~modclr;
++	if (modifier == 0)
++		modifier = data->fakemod;
++
+ 	for (i = 0; i < 8; i++)
+-		input_report_key_event(&data->input, usb_kbd_keycode[i + 224], (data->new[0] >> i) & 1);
++		input_report_key_event(&data->input, usb_kbd_keycode[i + 224], (modifier >> i) & 1);
+ 
+ 	for (i = 2; i < 8; i++) {
+-		if (data->old[i] > 3 && memscan(data->new + 2, data->old[i], 6) == data->new + 8) {
++		if (!IS_MODIFIER(data->old[i]) && data->old[i] > 3 &&
++		    memscan(data->new + 2, data->old[i], 6) == data->new + 8) {
+ 			if (usb_kbd_keycode[data->old[i]])
+ 				input_report_key_event(&data->input, usb_kbd_keycode[data->old[i]], 0);
+ 			else
+@@ -125,7 +152,8 @@ static void usb_kbd_poll(void *arg)
+ 					 data->old[i]);
+ 		}
+ 
+-		if (data->new[i] > 3 && memscan(data->old + 2, data->new[i], 6) == data->old + 8) {
++		if (!IS_MODIFIER(data->new[i]) && data->new[i] > 3 &&
++		    memscan(data->old + 2, data->new[i], 6) == data->old + 8) {
+ 			if (usb_kbd_keycode[data->new[i]])
+ 				input_report_key_event(&data->input, usb_kbd_keycode[data->new[i]], 1);
+ 			else
+-- 
+2.55.0
+

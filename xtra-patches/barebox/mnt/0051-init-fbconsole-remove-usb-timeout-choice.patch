@@ -1,0 +1,29 @@
+From fbc6fb9f726a3ae873de4fe9a8179286bfadf39e Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Wed, 27 May 2026 00:23:47 +0200
+Subject: [PATCH 51/76] init/fbconsole: remove usb timeout choice
+
+---
+ .../defaultenv-mnt-reform2-rk3588/init/fbconsole         | 9 ++-------
+ 1 file changed, 2 insertions(+), 7 deletions(-)
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+index 1788c08a..18f0c269 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+@@ -13,10 +13,5 @@ fbconsole0.rotation=270
+ fbconsole0.font=TER16x32
+ fbconsole0.active=oe
+ 
+-# Wait 3 seconds before scanning for USB devices
+-echo -n "Hit any key to abort scanning for USB devices: "
+-timeout -a 3
+-if [ $? == 0 ]; then
+-    usb
+-fi
+-
++# Scan for USB devices
++usb
+-- 
+2.55.0
+

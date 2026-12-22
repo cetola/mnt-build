@@ -1,0 +1,48 @@
+From da7732c119c98cab42f7d38f7d68655ef148a45a Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Tue, 26 May 2026 16:25:14 +1000
+Subject: [PATCH 48/76] cleanup: change some error logs to debug
+
+---
+ drivers/video/panel-mnt-reform.c           | 6 +++---
+ drivers/video/rockchip/rockchip_drm_vop2.c | 2 +-
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/video/panel-mnt-reform.c b/drivers/video/panel-mnt-reform.c
+index 00d6db85..7ce62e0d 100644
+--- a/drivers/video/panel-mnt-reform.c
++++ b/drivers/video/panel-mnt-reform.c
+@@ -397,14 +397,14 @@ static int jdi_panel_init(struct jdi_panel *jdi)
+ 
+ 	if (!jdi->panel_version) {
+ 		mipi_dsi_dcs_read(dsi, 12, &readval, sizeof(readval));
+-		dev_err(dev, "[mnt pocket reform display] read register 12a: 0x%x\n", (int)readval);
++		dev_dbg(dev, "[mnt pocket reform display] read register 12a: 0x%x\n", (int)readval);
+ 
+ 		if (readval == 0x77 || readval == 0x70) {
+ 			jdi->panel_version = 1;
+-            dev_err(dev, "...panel is v1\n");
++            dev_dbg(dev, "...panel is v1\n");
+ 		} else {
+ 			jdi->panel_version = 2;
+-            dev_err(dev, "...panel is v2\n");
++            dev_dbg(dev, "...panel is v2\n");
+ 		}
+ 	}
+ 
+diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
+index daceac23..fcb57a11 100644
+--- a/drivers/video/rockchip/rockchip_drm_vop2.c
++++ b/drivers/video/rockchip/rockchip_drm_vop2.c
+@@ -1132,7 +1132,7 @@ static void vop2_crtc_atomic_enable(struct vop2_video_port *vp,
+ 	if (vp->id == 2) {
+ 		vp->dclk_src = clk_get_parent(vp->dclk);
+ 		if (vp->dclk_src) {
+-			pr_err("%s setting rate on %s, rate: %lu\n", __func__, vp->dclk_src->name, clock);
++			pr_debug("%s setting rate on %s, rate: %lu\n", __func__, vp->dclk_src->name, clock);
+ 			clk_set_rate(vp->dclk_src, clock);
+ 		}
+ 	}
+-- 
+2.55.0
+

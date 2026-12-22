@@ -1,0 +1,36 @@
+From 1247e37be783f550a1cee35c59c35673efa64762 Mon Sep 17 00:00:00 2001
+From: Johannes Schauer Marin Rodrigues <josch@mister-muffin.de>
+Date: Thu, 18 Jun 2026 22:43:22 +0200
+Subject: [PATCH 63/76] build.sh: set SOURCE_DATE_EPOCH to last git commit
+ timestamp
+
+Derive KBUILD_BUILD_TIMESTAMP from it and also set KBUILD_BUILD_USER and
+KBUILD_BUILD_HOST.
+
+Thanks: Ahmad Fatoum <a.fatoum@pengutronix.de>
+---
+ build.sh | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/build.sh b/build.sh
+index c5884961..d09d92c9 100755
+--- a/build.sh
++++ b/build.sh
+@@ -2,6 +2,14 @@
+ 
+ set -exu
+ 
++if [ -z ${SOURCE_DATE_EPOCH:+x} ] && git -C . rev-parse 2>/dev/null; then
++	SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
++	export SOURCE_DATE_EPOCH
++fi
++export KBUILD_BUILD_TIMESTAMP="@$(SOURCE_DATE_EPOCH)"
++export KBUILD_BUILD_USER=builduser
++export KBUILD_BUILD_HOST=buildhost
++
+ export ARCH=arm64
+ export CROSS_COMPILE=aarch64-linux-gnu-
+ cp mnt-reform-defconfig .config
+-- 
+2.55.0
+

@@ -1,0 +1,27 @@
+From ec933b5e51d6a33f693ba4096ac889b0f26229de Mon Sep 17 00:00:00 2001
+From: Johannes Schauer Marin Rodrigues <josch@mister-muffin.de>
+Date: Thu, 29 Oct 2026 07:09:31 +0100
+Subject: [PATCH 72/76] Add workarounds for NetBSD
+
+---
+ .../defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd        | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd
+new file mode 100644
+index 00000000..6a5edb72
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd
+@@ -0,0 +1,8 @@
++#!/bin/sh
++
++# to get output on serial
++fb0.register_simplefb=enabled
++# disable usb for netbsd to make it not run into this traceback:
++# https://gnats.netbsd.org/60895
++of_property -f -s /usb@fc000000 status disabled
++of_property -f -s /usb@fc400000 status disabled
+-- 
+2.55.0
+

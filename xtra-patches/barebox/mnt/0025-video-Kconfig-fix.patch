@@ -1,0 +1,25 @@
+From c7e4fbdd5d75ceae1a92b87adba1a318a75d2d71 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Fri, 30 Jan 2026 23:11:02 +0100
+Subject: [PATCH 25/76] video/Kconfig fix
+
+---
+ drivers/video/Kconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
+index 4905fb26..5412f202 100644
+--- a/drivers/video/Kconfig
++++ b/drivers/video/Kconfig
+@@ -288,7 +288,7 @@ config DRIVER_VIDEO_DW_MIPI_DSI
+ 
+ config DRIVER_VIDEO_DW_MIPI_DSI2
+ 	tristate "Designware MIPI-DSI2 support"
+-	select DRIVER_VIDEO_MIPI_DSI2
++	select DRIVER_VIDEO_MIPI_DSI
+ 	select VIDEO_VPL
+ 	select OFTREE
+ 	help
+-- 
+2.55.0
+

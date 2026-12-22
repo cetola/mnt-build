@@ -1,0 +1,29 @@
+From 1963b17aa681a4404334fb661a299add4e532180 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Fri, 30 Jan 2026 23:12:32 +0100
+Subject: [PATCH 26/76] rk3588-mnt-reform2.dts: DSI works with this clock
+ setup; further experiments needed
+
+---
+ arch/arm/dts/rk3588-mnt-reform2.dts | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
+index 0ae43391..1da3e8a7 100644
+--- a/arch/arm/dts/rk3588-mnt-reform2.dts
++++ b/arch/arm/dts/rk3588-mnt-reform2.dts
+@@ -71,8 +71,10 @@ &mipidcphy1 {
+ };
+ 
+ &vop {
+-	assigned-clocks = <&cru DCLK_VOP2_SRC>;
++	assigned-clocks = <&cru DCLK_VOP2_SRC>, <&cru PLL_GPLL>;
+ 	assigned-clock-parents = <&cru PLL_V0PLL>;
++	assigned-clock-rates = <1680000000>, <1680000000>;
++
+ 	status = "okay";
+ };
+ 
+-- 
+2.55.0
+

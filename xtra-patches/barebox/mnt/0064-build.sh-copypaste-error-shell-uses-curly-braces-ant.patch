@@ -1,0 +1,26 @@
+From 6d75a07fc223340254d6df6a37ae64812bb43ab0 Mon Sep 17 00:00:00 2001
+From: Johannes Schauer Marin Rodrigues <josch@mister-muffin.de>
+Date: Sun, 21 Jun 2026 14:25:57 +0200
+Subject: [PATCH 64/76] build.sh: copypaste error (shell uses curly braces ant
+ not parenthesis like GNU Make)
+
+---
+ build.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/build.sh b/build.sh
+index d09d92c9..fc94cf7a 100755
+--- a/build.sh
++++ b/build.sh
+@@ -6,7 +6,7 @@ if [ -z ${SOURCE_DATE_EPOCH:+x} ] && git -C . rev-parse 2>/dev/null; then
+ 	SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+ 	export SOURCE_DATE_EPOCH
+ fi
+-export KBUILD_BUILD_TIMESTAMP="@$(SOURCE_DATE_EPOCH)"
++export KBUILD_BUILD_TIMESTAMP="@${SOURCE_DATE_EPOCH}"
+ export KBUILD_BUILD_USER=builduser
+ export KBUILD_BUILD_HOST=buildhost
+ 
+-- 
+2.55.0
+

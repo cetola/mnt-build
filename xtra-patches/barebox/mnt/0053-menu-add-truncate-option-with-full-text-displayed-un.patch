@@ -1,0 +1,190 @@
+From 587f6e730d473c47b8040935d3c5e3057eec4fa0 Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Wed, 3 Jun 2026 17:33:58 +1000
+Subject: [PATCH 53/76] menu: add truncate option with full text displayed
+ underneath menu options
+
+---
+ commands/menu.c | 11 +++++++++--
+ common/menu.c   | 45 ++++++++++++++++++++++++++++++++++++++++-----
+ include/menu.h  |  3 +++
+ 3 files changed, 52 insertions(+), 7 deletions(-)
+
+diff --git a/commands/menu.c b/commands/menu.c
+index b715d85c..b08fe1e8 100644
+--- a/commands/menu.c
++++ b/commands/menu.c
+@@ -25,6 +25,7 @@ struct cmd_menu {
+ 	menu_action	action;
+ 	char		*description;
+ 	int		auto_select;
++	int 	truncate;
+ #if defined(CONFIG_CMD_MENU_MANAGEMENT)
+ 	int		entry;
+ 	int		re_entrant;
+@@ -37,10 +38,10 @@ struct cmd_menu {
+ };
+ 
+ #if defined(CONFIG_CMD_MENU_MANAGEMENT)
+-#define OPTS		"m:earlc:d:RsSn:u:A:b:B:"
++#define OPTS		"m:earlc:d:RsSn:u:A:b:B:t:"
+ #define	is_entry(x)	((x)->entry)
+ #else
+-#define OPTS		"m:lsA:d:"
++#define OPTS		"m:lsA:d:t:"
+ #define	is_entry(x)	(0)
+ #endif
+ 
+@@ -221,6 +222,8 @@ static int do_menu_show(struct cmd_menu *cm)
+ 		m->auto_display = strdup_const(cm->description);
+ 	}
+ 
++	m->truncate = cm->truncate;
++
+ 	return menu_show(m);
+ }
+ 
+@@ -317,6 +320,7 @@ static int do_menu(int argc, char *argv[])
+ 	cm.auto_select = -EINVAL;
+ #endif
+ 
++	cm.truncate = 0;
+ 	cm.action = action_show;
+ 
+ 	while((opt = getopt(argc, argv, OPTS)) > 0) {
+@@ -336,6 +340,9 @@ static int do_menu(int argc, char *argv[])
+ 		case 'd':
+ 			cm.description = optarg;
+ 			break;
++		case 't':
++			cm.truncate = simple_strtoul(optarg, NULL, 10);
++			break;
+ #if defined(CONFIG_CMD_MENU_MANAGEMENT)
+ 		case 'e':
+ 			cm.entry = 1;
+diff --git a/common/menu.c b/common/menu.c
+index 89567150..2eb99f18 100644
+--- a/common/menu.c
++++ b/common/menu.c
+@@ -10,6 +10,7 @@
+ #include <menu.h>
+ #include <malloc.h>
+ #include <slice.h>
++#include <string.h>
+ #include <xfuncs.h>
+ #include <errno.h>
+ #include <readkey.h>
+@@ -140,16 +141,24 @@ void menu_entry_free(struct menu_entry *me)
+ }
+ EXPORT_SYMBOL(menu_entry_free);
+ 
+-static void __print_entry(const char *str)
++static void __print_entry_truncated(const char *str, int truncate)
+ {
+ 	static char outstr[256];
+-
+ 	if (IS_ENABLED(CONFIG_SHELL_HUSH)) {
+ 		process_escape_sequence(str, outstr, 256);
+-		puts(outstr);
+ 	} else {
+-		puts(str);
++		strncpy(outstr, str, 256);
+ 	}
++	if (truncate > 0 && truncate < 255)
++		outstr[truncate] = 0;
++
++	puts(outstr);
++}
++
++static void __print_entry(const char *str)
++{
++	__print_entry_truncated(str, 0);
++	
+ }
+ 
+ static void print_menu_entry(struct menu *m, struct menu_entry *me,
+@@ -170,12 +179,31 @@ static void print_menu_entry(struct menu *m, struct menu_entry *me,
+ 	if (selected)
+ 		puts("\e[7m");
+ 
+-	__print_entry(me->display);
++	if (m->truncate > 0) {
++		__print_entry_truncated(me->display, m->truncate);
++	} else {
++		__print_entry(me->display);
++	}
+ 
+ 	if (selected)
+ 		puts("\e[0m");
+ }
+ 
++static void print_selected_full_text(struct menu *m, struct menu_entry *me)
++{
++	// Clear as much space as we need here
++	gotoXY(0, m->display_lines + m->nb_entries + 2);
++	printf("%*c", 32, ' ');
++	gotoXY(0, m->display_lines + m->nb_entries + 3);
++	printf("%*c", 256, ' ');
++	// Move the cursor back and then print the info
++	gotoXY(0, m->display_lines + m->nb_entries + 2);
++	puts("\e[7m");
++	printf(" Selected #%d \n", me->num);
++	puts("\e[0m");
++	__print_entry(me->display);
++}
++
+ int menu_set_selected_entry(struct menu *m, struct menu_entry* me)
+ {
+ 	struct menu_entry* tmp;
+@@ -285,6 +313,9 @@ int menu_show(struct menu *m)
+ 	gotoXY(3, m->nb_entries + m->display_lines + 1);
+ 	printf("%*c", auto_display_len + 4, ' ');
+ 
++	if (m->truncate)
++		print_selected_full_text(m, m->selected);
++
+ 	gotoXY(3, m->selected->num + m->display_lines);
+ 
+ 	do {
+@@ -376,6 +407,9 @@ int menu_show(struct menu *m)
+ 			break;
+ 		}
+ 
++		if (m->truncate)
++			print_selected_full_text(m, m->selected);
++
+ 		if (repaint) {
+ 			print_menu_entry(m, old_selected, 0);
+ 			print_menu_entry(m, m->selected, 1);
+@@ -405,6 +439,7 @@ static void menu_action_show(struct menu *m, struct menu_entry *me)
+ 		return;
+ 
+ 	sm = menu_get_by_name(s->submenu);
++	sm->truncate = m->truncate;
+ 	if (sm)
+ 		menu_show(sm);
+ 	else
+diff --git a/include/menu.h b/include/menu.h
+index eeeb8423..42516858 100644
+--- a/include/menu.h
++++ b/include/menu.h
+@@ -42,6 +42,8 @@ struct menu {
+ 	int auto_select;
+ 	const char *auto_display;
+ 
++	int truncate;
++
+ 	struct list_head list;
+ 	struct list_head entries;
+ 
+@@ -63,6 +65,7 @@ static inline struct menu* menu_alloc(void)
+ 		INIT_LIST_HEAD(&m->entries);
+ 		m->nb_entries = 0;
+ 		m->auto_select = -1;
++		m->truncate = 0;
+ 	}
+ 	return m;
+ }
+-- 
+2.55.0
+

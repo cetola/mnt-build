@@ -1,0 +1,173 @@
+From f623b349780df92d8d1174db3e627cb6c58ad854 Mon Sep 17 00:00:00 2001
+From: ailurux <ailuruxx@gmail.com>
+Date: Thu, 15 Jan 2026 16:12:12 +1100
+Subject: [PATCH 14/76] WIP: Use vp2 for mipi1, clock hacks for dclk_vop2
+
+---
+ arch/arm/dts/rk3588-mnt-reform2.dts           |  2 +-
+ drivers/video/rockchip/rockchip_drm_vop2.c    | 13 +++
+ dts/src/arm64/rockchip/rk3588-mnt-reform2.dts | 88 ++-----------------
+ 3 files changed, 19 insertions(+), 84 deletions(-)
+
+diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
+index c41209d5..247910d9 100644
+--- a/arch/arm/dts/rk3588-mnt-reform2.dts
++++ b/arch/arm/dts/rk3588-mnt-reform2.dts
+@@ -80,7 +80,7 @@ &mipidcphy1 {
+ 	status = "okay";
+ };
+ 
+-&vp3 {
++&vp2 {
+ 	vp_out_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
+ 		reg = <ROCKCHIP_VOP2_EP_MIPI1>;
+ 		remote-endpoint = <&dsi1_in_vp>;
+diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
+index 3f9aadb0..b87a5ca7 100644
+--- a/drivers/video/rockchip/rockchip_drm_vop2.c
++++ b/drivers/video/rockchip/rockchip_drm_vop2.c
+@@ -1130,6 +1130,19 @@ static void vop2_crtc_atomic_enable(struct vop2_video_port *vp,
+ 
+ 	clk_set_rate(vp->dclk, clock);
+ 
++	// HACK: Make sure parent clock gets set
++	// because dclk_vop2 will not set the rate 
++	// on the parent
++	pr_err("%s vp->id: %d\n", __func__, vp->id);
++	if (vp->id == 2) {
++		vp->dclk_src = clk_get_parent(vp->dclk);
++		if (vp->dclk_src) {
++			pr_err("%s setting rate on %s, rate: %lu\n", __func__, vp->dclk_src->name, clock);
++			clk_set_rate(vp->dclk_src, clock);
++		}
++	}
++
++
+ 	vop2_post_config(vp, mode);
+ 
+ 	vop2_cfg_done(vp);
+diff --git a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
+index 5f708ed1..379b7c8f 100644
+--- a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
++++ b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
+@@ -252,11 +252,13 @@ &hdmi0 {
+ 	status = "okay";
+ };
+ 
++/*
+ &hdmi0_in {
+ 	hdmi0_in_vp2: endpoint {
+ 		remote-endpoint = <&vp2_out_hdmi0>;
+ 	};
+ };
++*/
+ 
+ &hdptxphy0 {
+ 	status = "okay";
+@@ -365,54 +367,6 @@ &i2c6 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&i2c6m0_xfer>;
+ 
+-	edp_bridge: bridge@2c {
+-		compatible = "ti,sn65dsi86";
+-		reg = <0x2c>;
+-		/* not actually connected on RCORE R1, will be fixed in RCORE R2. */
+-		/* for RCORE R1, remove resistor R82 from MREF motherboard (it pulls down the reset). */
+-		enable-gpios = <&gpio0 RK_PC0 GPIO_ACTIVE_HIGH>;
+-		vccio-supply = <&vcc_1v8_s3>;
+-		vpll-supply = <&vcc_1v8_s3>;
+-		vcca-supply = <&avdd_1v2_s0>;
+-		vcc-supply = <&avdd_1v2_s0>;
+-		status = "okay";
+-
+-		ports {
+-			#address-cells = <1>;
+-			#size-cells = <0>;
+-
+-			port@0 {
+-				reg = <0>;
+-
+-				edp_bridge_in: endpoint {
+-					remote-endpoint = <&dsi1_out_bridge>;
+-				};
+-			};
+-
+-			port@1 {
+-				reg = <1>;
+-
+-				edp_bridge_out: endpoint {
+-					remote-endpoint = <&panel_in>;
+-				};
+-			};
+-		};
+-
+-		aux-bus {
+-			panel: panel {
+-				compatible = "innolux,n125hce-gn1";
+-				power-supply = <&vcc3v3_pcie30>;
+-				backlight = <&backlight>;
+-				no-hpd;
+-
+-				port {
+-					panel_in: endpoint {
+-						remote-endpoint = <&edp_bridge_out>;
+-					};
+-				};
+-			};
+-		};
+-	};
+ 
+ 	wm8960: codec@1a {
+ 		compatible = "wlf,wm8960";
+@@ -1102,6 +1056,9 @@ &vop_mmu {
+ 
+ &vop {
+ 	status = "okay";
++	assigned-clocks = <&cru DCLK_VOP2>, <&cru PLL_GPLL>;
++    assigned-clock-parents = <&cru PLL_GPLL>;
++    assigned-clock-rates = <0>, <1680000000>;
+ };
+ 
+ &vp0 {
+@@ -1110,38 +1067,3 @@ vp0_out_hdmi1: endpoint@ROCKCHIP_VOP2_EP_HDMI1 {
+ 		remote-endpoint = <&hdmi1_in_vp0>;
+ 	};
+ };
+-
+-&vp2 {
+-	vp2_out_hdmi0: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
+-		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
+-		remote-endpoint = <&hdmi0_in_vp2>;
+-	};
+-};
+-
+-&dsi1 {
+-	rockchip,lane-rate = <936000>;
+-	status = "disabled";
+-};
+-
+-&dsi1_in {
+-	dsi1_in_vp: endpoint {
+-		remote-endpoint = <&vp_out_dsi1>;
+-	};
+-};
+-
+-&dsi1_out {
+-	dsi1_out_bridge: endpoint {
+-		remote-endpoint = <&edp_bridge_in>;
+-	};
+-};
+-
+-&mipidcphy1 {
+-	status = "okay";
+-};
+-
+-&vp3 {
+-	vp_out_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
+-		reg = <ROCKCHIP_VOP2_EP_MIPI1>;
+-		remote-endpoint = <&dsi1_in_vp>;
+-	};
+-};
+-- 
+2.55.0
+

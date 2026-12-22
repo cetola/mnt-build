@@ -1,0 +1,29 @@
+From 594d6cd6ac67cd39e0e20a8818958ea61ab75c81 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Sat, 31 Jan 2026 00:20:09 +0100
+Subject: [PATCH 29/76] rk3588-mnt-reform2: dts: disable vop clock stuff as we
+ do it in the script temporarily
+
+---
+ arch/arm/dts/rk3588-mnt-reform2.dts | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
+index 1da3e8a7..3273aceb 100644
+--- a/arch/arm/dts/rk3588-mnt-reform2.dts
++++ b/arch/arm/dts/rk3588-mnt-reform2.dts
+@@ -71,9 +71,9 @@ &mipidcphy1 {
+ };
+ 
+ &vop {
+-	assigned-clocks = <&cru DCLK_VOP2_SRC>, <&cru PLL_GPLL>;
++	/*assigned-clocks = <&cru DCLK_VOP2_SRC>, <&cru PLL_GPLL>;
+ 	assigned-clock-parents = <&cru PLL_V0PLL>;
+-	assigned-clock-rates = <1680000000>, <1680000000>;
++	assigned-clock-rates = <1680000000>, <1680000000>;*/
+ 
+ 	status = "okay";
+ };
+-- 
+2.55.0
+

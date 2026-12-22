@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 21 Dec 2026 19:50:59 -0800
+Subject: [PATCH] clk: set the parent when the current one is not registered
+
+A mux can start out on an input that barebox has no driver for. In that
+case clk_get_parent() returns an error, and clk_set_rate() skips the
+reparent although determine_rate picked another parent. The mux then
+stays where it was, and the clock runs at the wrong rate.
+
+On RK3588 this can affect aclk_vop_sub_src, whose second input,
+aclk_vop_div2_src, is not registered.
+
+clk_set_parent() copes with an unknown current parent, so always call it
+when the parents differ. The old mux code did the same.
+
+Fixes: 7e06b28f25d4 ("clk: add determine_rate callback support to clock framework")
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/clk/clk.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/clk/clk.c b/drivers/clk/clk.c
+index 60a875d276..eedadbb13b 100644
+--- a/drivers/clk/clk.c
++++ b/drivers/clk/clk.c
+@@ -487,7 +487,7 @@ int clk_set_rate(struct clk *clk, unsigned long rate)
+ 			struct clk *best_parent = clk_hw_to_clk(best_parent_hw);
+ 
+ 			parent = clk_get_parent(clk);
+-			if (!IS_ERR_OR_NULL(parent) && parent != best_parent) {
++			if (parent != best_parent) {
+ 				ret = clk_set_parent(clk, best_parent);
+ 				if (ret)
+ 					return ret;

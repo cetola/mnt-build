@@ -1,0 +1,79 @@
+From db08bcf8329f08669b4906a286390ef0e29c941f Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Tue, 9 Jun 2026 16:25:00 +1000
+Subject: [PATCH 56/76] Config lower log levels, reduce verbosity of logs
+
+---
+ drivers/video/dw-hdmi-qp.c                 |  2 +-
+ drivers/video/panel-mnt-reform.c           | 10 ++++------
+ drivers/video/rockchip/rockchip_drm_vop2.c |  5 +----
+ 3 files changed, 6 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/video/dw-hdmi-qp.c b/drivers/video/dw-hdmi-qp.c
+index 74857d79..0dab12a1 100644
+--- a/drivers/video/dw-hdmi-qp.c
++++ b/drivers/video/dw-hdmi-qp.c
+@@ -132,7 +132,7 @@ static int dw_hdmi_qp_i2c_read(struct dw_hdmi_qp *hdmi,
+ 
+ 		/* Check for error condition on the bus */
+ 		if (i2c->stat & I2CM_NACK_RCVD_IRQ) {
+-			dev_err(hdmi->dev, "i2c read error\n");
++			dev_dbg(hdmi->dev, "i2c read error\n");
+ 			dw_hdmi_qp_write(hdmi, 0x01, I2CM_CONTROL0);
+ 			return -EIO;
+ 		}
+diff --git a/drivers/video/panel-mnt-reform.c b/drivers/video/panel-mnt-reform.c
+index 7ce62e0d..fb1e73d7 100644
+--- a/drivers/video/panel-mnt-reform.c
++++ b/drivers/video/panel-mnt-reform.c
+@@ -614,13 +614,11 @@ static int jdi_panel_add(struct jdi_panel *jdi)
+ 
+ 	jdi->reset_gpio = gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(jdi->reset_gpio))
+-		dev_err_probe(dev, PTR_ERR(jdi->reset_gpio),
+-			      "cannot get reset-gpios %d\n", ret);
++		dev_dbg(dev,"cannot get reset-gpios %d\n", ret);
+ 
+ 	jdi->dcdc_en_gpio = gpiod_get(dev, "dcdc-en", GPIOD_OUT_LOW);
+ 	if (IS_ERR(jdi->dcdc_en_gpio))
+-		dev_err_probe(dev, PTR_ERR(jdi->dcdc_en_gpio),
+-			      "cannot get dcdc-en-gpio %d\n", ret);
++		dev_dbg(dev, "cannot get dcdc-en-gpio %d\n", ret);
+ 
+ 	return 0;
+ }
+@@ -670,11 +668,11 @@ static int jdi_panel_probe(struct mipi_dsi_device *dsi)
+ 	// // on a311d it works only without burst, but imx8mplus needs burst mode
+ 	if (of_property_present(dsi->dev.of_node, "burst-mode")) {
+ 		dsi->mode_flags |= MIPI_DSI_MODE_VIDEO_BURST;
+-		dev_warn(&dsi->dev, "DSI burst mode enabled via device tree\n");
++		dev_info(&dsi->dev, "DSI burst mode enabled via device tree\n");
+ 	}
+ 	if (of_property_present(dsi->dev.of_node, "no-eot-hfp-hbp-hsa")) {
+ 		dsi->mode_flags |= MIPI_DSI_MODE_NO_EOT_PACKET | MIPI_DSI_MODE_VIDEO_HFP | MIPI_DSI_MODE_VIDEO_HBP | MIPI_DSI_MODE_VIDEO_HSA;
+-		dev_warn(&dsi->dev, "DSI eot/hfp/hbp/hsa disabled via device tree\n");
++		dev_info(&dsi->dev, "DSI eot/hfp/hbp/hsa disabled via device tree\n");
+ 	}
+ 
+ 	jdi = devm_kzalloc(&dsi->dev, sizeof(*jdi), GFP_KERNEL);
+diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
+index fcb57a11..d04716ab 100644
+--- a/drivers/video/rockchip/rockchip_drm_vop2.c
++++ b/drivers/video/rockchip/rockchip_drm_vop2.c
+@@ -1656,12 +1656,9 @@ static int vop2_register_plane(struct vop2_video_port *vp, struct vop2_win *win)
+ 	info->dev.parent = vop2->dev;
+ 
+ 	if (win->type == DRM_PLANE_TYPE_PRIMARY) {
+-    
+-    dev_err(vop2->dev, "vpl_ioctl to vp.vpl->node: %p vp_id: %d\n", &vp->vpl.node, vp->id);
+-  
+ 		ret = vpl_ioctl(&vp->vpl, vp->id, VPL_GET_VIDEOMODES, &info->modes);
+ 		if (ret) {
+-			dev_err(vop2->dev, "failed to get modes: %pe\n", ERR_PTR(ret));
++			dev_dbg(vop2->dev, "failed to get modes: %pe\n", ERR_PTR(ret));
+ 			return ret;
+ 		}
+ 
+-- 
+2.55.0
+

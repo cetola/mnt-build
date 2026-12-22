@@ -15,7 +15,8 @@ readonly SUPPORTED_SYSIMAGES=(
 # Sysimages for which barebox is a supported bootloader option.
 # Add an entry here to make --bootloader barebox available for a new machine.
 # Only applies to machines loaded from reform-tools/machines/ confs, which
-# can't declare BAREBOX_PROJECT themselves. local-machines/ confs set it directly.
+# can't declare BAREBOX_PROJECT themselves. local-machines/ confs can set it to
+# override the default.
 readonly BAREBOX_SUPPORTED_SYSIMAGES=(
   reform-next-system-rk3588
   pocket-reform-system-rk3588
@@ -45,13 +46,9 @@ default_bootloader_for() {
 }
 
 # Default barebox repo and ref used for all supported sysimages.
-# mnt-reform-barebox layers MNT additions (build.sh, mnt-reform-defconfig, CI)
-# as commits on top of upstream barebox releases. MNT release tags (v2026.06.0
-# etc.) track upstream and do not include those additions, they land on main
-# after each tag. Pin to the latest main SHA until MNT cuts a tag that includes
-# build.sh. Update this SHA when pulling in new barebox/MNT changes.
-readonly BAREBOX_DEFAULT_PROJECT="mnt-reform-barebox"
-readonly BAREBOX_DEFAULT_TAG="1cd690cc061990e2bcef2cd5b1c5aa4cfa749e09"
+# This is an upstream release. barebox-apply.sh adds the MNT and local patches.
+readonly BAREBOX_DEFAULT_PROJECT="barebox"
+readonly BAREBOX_DEFAULT_TAG="v2026.12.0"
 
 reset_sysimage_config() {
   # Userspace architecture of the image (aarch64 unless the machine conf says otherwise)

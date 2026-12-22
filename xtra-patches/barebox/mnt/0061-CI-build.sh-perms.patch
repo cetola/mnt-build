@@ -1,0 +1,16 @@
+From 6084f4a77a8a326130fa7ad4a679bf4dfd4dfdad Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Thu, 18 Jun 2026 18:08:22 +0200
+Subject: [PATCH 61/76] CI: build.sh perms
+
+---
+ build.sh | 0
+ 1 file changed, 0 insertions(+), 0 deletions(-)
+ mode change 100644 => 100755 build.sh
+
+diff --git a/build.sh b/build.sh
+old mode 100644
+new mode 100755
+-- 
+2.55.0
+

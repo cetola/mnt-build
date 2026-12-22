@@ -1,0 +1,44 @@
+From f3f6f63ba5ccd6bcdd6a440b8b48918a078567f6 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Thu, 18 Jun 2026 17:47:52 +0200
+Subject: [PATCH 59/76] improve the autoboot prompt wording; print model and
+ barebox version info at boot
+
+---
+ .../defaultenv-mnt-reform2-rk3588/init/fbconsole            | 6 ++++++
+ common/startup.c                                            | 4 ++--
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+index 7078ec6a..5f4360e8 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+@@ -20,3 +20,9 @@ fbconsole0.active=oe
+ 
+ # Scan for USB devices
+ usb
++
++# Set autoboot countdown to 2 seconds
++global.autoboot_timeout=2
++
++echo Machine: $global.model
++echo Boot Loader: $global.version
+diff --git a/common/startup.c b/common/startup.c
+index 98da2487..8c9dcb5b 100644
+--- a/common/startup.c
++++ b/common/startup.c
+@@ -270,9 +270,9 @@ enum autoboot_state do_autoboot_countdown(void)
+ 	else
+ 		strcat(abortkeys, global_autoboot_abort_key);
+ 
+-	printf("\nHit %s%s to stop autoboot: ",
++	printf("Press %s%s to interrupt boot: ",
+ 	       menu_exists ? "m for menu or " : "",
+-	       global_autoboot_abort_key ? global_autoboot_abort_key : "any");
++	       global_autoboot_abort_key ? global_autoboot_abort_key : "any key");
+ 
+ 	command_slice_release();
+ 	ret = console_countdown(global_autoboot_timeout, flags, abortkeys,
+-- 
+2.55.0
+

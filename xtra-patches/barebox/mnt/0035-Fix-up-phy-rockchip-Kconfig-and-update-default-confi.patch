@@ -1,0 +1,46 @@
+From 3b201a92781e4cff90792303b6ca7bc4629933c3 Mon Sep 17 00:00:00 2001
+From: ailurux <ailuruxx@gmail.com>
+Date: Thu, 12 Feb 2026 16:03:39 +1100
+Subject: [PATCH 35/76] Fix up phy/rockchip/Kconfig and update default config
+
+---
+ drivers/phy/rockchip/Kconfig  | 8 ++++++++
+ drivers/phy/rockchip/Makefile | 3 +--
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/phy/rockchip/Kconfig b/drivers/phy/rockchip/Kconfig
+index f5b1a9b1..22244857 100644
+--- a/drivers/phy/rockchip/Kconfig
++++ b/drivers/phy/rockchip/Kconfig
+@@ -21,6 +21,14 @@ config PHY_ROCKCHIP_NANENG_COMBO_PHY
+ 	help
+ 	  Enable this to support the Rockchip PCIe/USB3.0/SATA/QSGMII
+ 	  combo PHY with NaNeng IP block.
++	  
++config PHY_ROCKCHIP_SAMSUNG_DCPHY
++	bool "Rockchip Samsung MIPI DCPHY driver"
++	depends on ARCH_ROCKCHIP || COMPILE_TEST
++	select GENERIC_PHY_MIPI_DPHY
++	help
++	  Enable this to support the Rockchip MIPI DCPHY with
++	  Samsung IP block.
+ 
+ config PHY_ROCKCHIP_SAMSUNG_HDPTX
+ 	tristate "Rockchip Samsung HDMI/eDP Combo PHY driver"
+diff --git a/drivers/phy/rockchip/Makefile b/drivers/phy/rockchip/Makefile
+index 37d17077..1b630edd 100644
+--- a/drivers/phy/rockchip/Makefile
++++ b/drivers/phy/rockchip/Makefile
+@@ -2,8 +2,7 @@
+ obj-$(CONFIG_PHY_ROCKCHIP_INNO_DSIDPHY)	+= phy-rockchip-inno-dsidphy.o
+ obj-$(CONFIG_PHY_ROCKCHIP_INNO_USB2) += phy-rockchip-inno-usb2.o
+ obj-$(CONFIG_PHY_ROCKCHIP_NANENG_COMBO_PHY) += phy-rockchip-naneng-combphy.o
++obj-$(CONFIG_PHY_ROCKCHIP_SAMSUNG_DCPHY) += phy-rockchip-samsung-dcphy.o
+ obj-$(CONFIG_PHY_ROCKCHIP_SAMSUNG_HDPTX)       += phy-rockchip-samsung-hdptx.o
+-#TODO:
+-obj-y	+= phy-rockchip-samsung-dcphy.o
+ obj-$(CONFIG_PHY_ROCKCHIP_SNPS_PCIE3) += phy-rockchip-snps-pcie3.o
+ obj-$(CONFIG_PHY_ROCKCHIP_USBDP) += phy-rockchip-usbdp.o
+-- 
+2.55.0
+

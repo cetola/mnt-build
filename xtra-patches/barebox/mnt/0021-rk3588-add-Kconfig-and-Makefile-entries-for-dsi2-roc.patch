@@ -1,0 +1,109 @@
+From 3e6ceea42dc89b59340a7a87f5626c640ff391fd Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Fri, 30 Jan 2026 17:34:09 +0100
+Subject: [PATCH 21/76] rk3588: add Kconfig and Makefile entries for
+ dsi2/rockchip-dsi2/mnt pocket reform panel
+
+---
+ drivers/video/Kconfig           | 17 +++++++++++++++++
+ drivers/video/Makefile          |  7 ++-----
+ drivers/video/rockchip/Kconfig  |  8 ++++++++
+ drivers/video/rockchip/Makefile |  3 +--
+ 4 files changed, 28 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
+index 4e1624a1..4905fb26 100644
+--- a/drivers/video/Kconfig
++++ b/drivers/video/Kconfig
+@@ -248,6 +248,13 @@ config DRIVER_VIDEO_PANEL_ORISETECH_OTM8009A
+ 	  Say Y here if you want to enable support for Orise Technology
+ 	  otm8009a 480x800 dsi 2dl panel.
+ 
++config DRIVER_VIDEO_PANEL_MNT_POCKET_REFORM
++	bool "MNT Pocket Reform Display Panel V2"
++	depends on OF
++	depends on DRIVER_VIDEO_MIPI_DSI
++	help
++	  MNT Pocket Reform Display Panel V2
++
+ config DRIVER_VIDEO_PANEL_MIPI_DBI
+ 	tristate "MIPI DBI compatible panels"
+ 	depends on OFTREE && SPI
+@@ -279,6 +286,16 @@ config DRIVER_VIDEO_DW_MIPI_DSI
+ 	  controller. To make use of this driver you need platform specific
+ 	  glue code to be selected as well.
+ 
++config DRIVER_VIDEO_DW_MIPI_DSI2
++	tristate "Designware MIPI-DSI2 support"
++	select DRIVER_VIDEO_MIPI_DSI2
++	select VIDEO_VPL
++	select OFTREE
++	help
++	  Say Y here if you want to enable support for the Designware MIPI-DSI2
++	  controller. To make use of this driver you need platform specific
++	  glue code to be selected as well.
++
+ config DRIVER_VIDEO_FSL_LDB
+ 	tristate "DRM support for FSL_LDB DPI-to-LVDS controller"
+ 	depends on OFTREE
+diff --git a/drivers/video/Makefile b/drivers/video/Makefile
+index 299a3258..07c9a429 100644
+--- a/drivers/video/Makefile
++++ b/drivers/video/Makefile
+@@ -15,12 +15,10 @@ obj-$(CONFIG_DRIVER_VIDEO_MIPI_DSI) += mipi_dsi.o
+ obj-$(CONFIG_DRIVER_VIDEO_PANEL_ILITEK_ILI9341) += panel-ilitek-ili9341.o
+ obj-$(CONFIG_DRIVER_VIDEO_PANEL_ILITEK_ILI9488) += panel-ilitek-ili9488.o
+ obj-$(CONFIG_DRIVER_VIDEO_PANEL_MIPI_DBI) += panel-mipi-dbi.o
++obj-$(CONFIG_DRIVER_VIDEO_PANEL_MNT_POCKET_REFORM) += panel-mnt-reform.o
+ obj-$(CONFIG_DRIVER_VIDEO_PANEL_SITRONIX_ST7789V) += panel-sitronix-st7789v.o
+ obj-$(CONFIG_DRIVER_VIDEO_PANEL_SITRONIX_ST7703) += panel-sitronix-st7703.o
+-# TODO:
+-obj-y += panel-mnt-reform.o
+ obj-$(CONFIG_DRIVER_VIDEO_PANEL_ORISETECH_OTM8009A) += panel-orisetech-otm8009a.o
+-
+ obj-$(CONFIG_DRIVER_VIDEO_ATMEL) += atmel_lcdfb.o atmel_lcdfb_core.o
+ obj-$(CONFIG_DRIVER_VIDEO_ATMEL_HLCD) += atmel_hlcdfb.o atmel_lcdfb_core.o
+ obj-$(CONFIG_DRIVER_VIDEO_STM) += stm.o
+@@ -41,8 +39,7 @@ obj-$(CONFIG_BACKLIGHT_RAVE_SP)	+= rave-sp-backlight.o
+ obj-$(CONFIG_DRIVER_VIDEO_DW_HDMI) += dw-hdmi.o
+ obj-$(CONFIG_DRIVER_VIDEO_DW_HDMI_QP) += dw-hdmi-qp.o
+ obj-$(CONFIG_DRIVER_VIDEO_DW_MIPI_DSI) += dw_mipi_dsi.o
+-#TODO:
+-obj-y += dw_mipi_dsi2.o
++obj-$(CONFIG_DRIVER_VIDEO_DW_MIPI_DSI2) += dw_mipi_dsi2.o
+ obj-$(CONFIG_DRIVER_VIDEO_BOCHS) += bochs/
+ obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP) += rockchip/
+ obj-$(CONFIG_DRIVER_VIDEO_FSL_LDB) += fsl-ldb.o
+diff --git a/drivers/video/rockchip/Kconfig b/drivers/video/rockchip/Kconfig
+index 0364d875..f8e4da8f 100644
+--- a/drivers/video/rockchip/Kconfig
++++ b/drivers/video/rockchip/Kconfig
+@@ -34,4 +34,12 @@ config DRIVER_VIDEO_ROCKCHIP_MIPI_DSI
+         select GENERIC_PHY
+         select GENERIC_PHY_MIPI_DPHY
+ 
++config DRIVER_VIDEO_ROCKCHIP_MIPI_DSI2
++        bool "Rockchip MIPI-DSI2 driver"
++        select VIDEO_VPL
++        select OFTREE
++        select DRIVER_VIDEO_DW_MIPI_DSI2
++        select GENERIC_PHY
++        select GENERIC_PHY_MIPI_DPHY
++
+ endif
+diff --git a/drivers/video/rockchip/Makefile b/drivers/video/rockchip/Makefile
+index 23d091c0..0fdd5df8 100644
+--- a/drivers/video/rockchip/Makefile
++++ b/drivers/video/rockchip/Makefile
+@@ -1,7 +1,6 @@
+ obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP_VOP2) += rockchip_drm_vop2.o rockchip_vop2_reg.o
+ obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP_HDMI) += dw_hdmi-rockchip.o
+ obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP_MIPI_DSI) += dw-mipi-dsi-rockchip.o
++obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP_MIPI_DSI2) += dw-mipi-dsi2-rockchip.o
+ obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP_HDMI_QP) += dw_hdmi_qp-rockchip.o
+-# TODO:
+-obj-y += dw-mipi-dsi2-rockchip.o
+ 
+-- 
+2.55.0
+

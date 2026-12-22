@@ -1,0 +1,24 @@
+From a757898d36f605f7755f9f5b433c1cfd047df57e Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Thu, 26 Feb 2026 15:29:30 +1100
+Subject: [PATCH 40/76] cleanup: remove unused variable
+
+---
+ drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+index 2ff097a2..5e6275d5 100644
+--- a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
++++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+@@ -1063,7 +1063,6 @@ static int rk_hdptx_phy_probe(struct device *dev)
+ 	struct phy_provider *phy_provider;
+ 	struct rk_hdptx_phy *hdptx;
+ 	struct resource *iores;
+-	struct resource *res;
+ 
+ 	void __iomem *regs;
+ 	int ret, id;
+-- 
+2.55.0
+

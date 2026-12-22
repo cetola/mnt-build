@@ -1,0 +1,71 @@
+From 2f92f2841169431540c87beb04100610006f6a40 Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Tue, 16 Jun 2026 14:22:54 +1000
+Subject: [PATCH 58/76] Re-enable usbdpphy devices, add fixup scripts, update
+ docs
+
+- Adds utility scripts to disable devices known to cause issues with OpenBSD7.9
+- Reverts previous dts change disabling these devices more broadly
+- Updated documentation to use script rather than disabling drivers manually
+---
+ .../defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd       | 8 ++++++++
+ .../defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd7.9    | 7 +++++++
+ arch/arm/dts/rk3588-mnt-pocket-reform.dts                 | 4 ++--
+ 3 files changed, 17 insertions(+), 2 deletions(-)
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd7.9
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd
+new file mode 100644
+index 00000000..3b0f6350
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd
+@@ -0,0 +1,8 @@
++#!/bin/sh
++
++# Fixups for current version, update as necessary
++fixup-openbsd7.9
++
++# If you would like OpenBSD to use the serial console instead of the framebuffer
++# console, uncomment the following line
++#fb0.register_simplefb=enabled
+\ No newline at end of file
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd7.9 b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd7.9
+new file mode 100644
+index 00000000..18487b36
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd7.9
+@@ -0,0 +1,7 @@
++#!/bin/sh
++
++# Disable both usbdpphy devices, as these currently hang when booting OpenBSD
++of_property -s -f /phy@fed80000/ status disabled
++of_property -s -f /phy@fed90000/ status disabled
++# Disable the Rockchip display subsystem device, for the same reason
++of_property -s -f /display-subsystem/ status disabled
+\ No newline at end of file
+diff --git a/arch/arm/dts/rk3588-mnt-pocket-reform.dts b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
+index 6a211a44..411c58ea 100644
+--- a/arch/arm/dts/rk3588-mnt-pocket-reform.dts
++++ b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
+@@ -987,7 +987,7 @@ &usb_host1_ohci {
+ };
+ 
+ &usbdp_phy0 {
+-	status = "disabled";
++	status = "okay";
+ };
+ 
+ /*&usbdp_phy0_dp {
+@@ -999,7 +999,7 @@ &usbdp_phy0_u3 {
+ };*/
+ 
+ &usbdp_phy1 {
+-	status = "disabled";
++	status = "okay";
+ };
+ 
+ /*&usbdp_phy1_u3 {
+-- 
+2.55.0
+

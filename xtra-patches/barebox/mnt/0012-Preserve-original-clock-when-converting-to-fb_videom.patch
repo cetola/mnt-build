@@ -1,0 +1,47 @@
+From b3e1615ed01e614acbfb1eaa31e2e6c00318cd01 Mon Sep 17 00:00:00 2001
+From: ailurux <ailuruxx@gmail.com>
+Date: Thu, 15 Jan 2026 15:18:35 +1100
+Subject: [PATCH 12/76] Preserve original clock when converting to fb_videomode
+
+---
+ drivers/video/mode-helpers.c | 4 ++++
+ include/fb.h                 | 1 +
+ 2 files changed, 5 insertions(+)
+
+diff --git a/drivers/video/mode-helpers.c b/drivers/video/mode-helpers.c
+index 89abd834..8db77c8d 100644
+--- a/drivers/video/mode-helpers.c
++++ b/drivers/video/mode-helpers.c
+@@ -97,6 +97,7 @@ int videomode_to_fb_videomode(const struct videomode *vm,
+ 	fbmode->vsync_len = vm->vsync_len;
+ 
+ 	fb_videomode_set_pixclock_hz(fbmode, vm->pixelclock);
++	fbmode->original_clock = vm->pixelclock;
+ 
+ 	fbmode->sync = 0;
+ 	fbmode->vmode = 0;
+@@ -130,6 +131,9 @@ void fb_videomode_to_videomode(const struct fb_videomode *fbmode,
+ 			       struct videomode *vm)
+ {
+ 	vm->pixelclock = fb_videomode_get_pixclock_hz(fbmode);
++	if (fbmode->original_clock) {
++		vm->pixelclock = fbmode->original_clock;
++	}
+ 	vm->hactive = fbmode->xres;
+ 	vm->hfront_porch = fbmode->right_margin;
+ 	vm->hback_porch = fbmode->left_margin;
+diff --git a/include/fb.h b/include/fb.h
+index c2826ae9..424aa89c 100644
+--- a/include/fb.h
++++ b/include/fb.h
+@@ -75,6 +75,7 @@ struct fb_videomode {
+ 	u32 sync;
+ 	u32 vmode;
+ 	u32 display_flags;
++	int original_clock;
+ };
+ 
+ static inline ulong fb_videomode_get_pixclock_hz(const struct fb_videomode *mode)
+-- 
+2.55.0
+

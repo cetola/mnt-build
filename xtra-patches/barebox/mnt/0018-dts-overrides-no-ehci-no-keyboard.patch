@@ -1,0 +1,33 @@
+From b67dff33190ed3ab6487d1cdb01af1fda8740da3 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Fri, 23 Jan 2026 22:13:18 +0100
+Subject: [PATCH 18/76] dts overrides: no ehci, no keyboard!
+
+---
+ arch/arm/dts/rk3588-mnt-reform2.dts | 10 ----------
+ 1 file changed, 10 deletions(-)
+
+diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
+index 2517573a..0ae43391 100644
+--- a/arch/arm/dts/rk3588-mnt-reform2.dts
++++ b/arch/arm/dts/rk3588-mnt-reform2.dts
+@@ -30,16 +30,6 @@ &pcie2x1l0 {
+ 	status = "disabled";
+ };
+ 
+-&usb_host0_ehci {
+-	/* Does not work in barebox (missing phy driver) */
+-	status = "disabled";
+-};
+-
+-&usb_host1_ehci {
+-	/* Does not work in barebox (missing phy driver) */
+-	status = "disabled";
+-};
+-
+ &dsi1 {
+ 	status = "okay";
+ 	rockchip,lane-rate = <936000>;
+-- 
+2.55.0
+

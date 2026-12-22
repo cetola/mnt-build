@@ -1,0 +1,34 @@
+From cd1b2055660b30f3276e7a937f0ae45093e44713 Mon Sep 17 00:00:00 2001
+From: ailurux <ailuruxx@gmail.com>
+Date: Thu, 15 Jan 2026 15:16:28 +1100
+Subject: [PATCH 11/76] WIP: Use mode.clock instead of mode.crtc_clock
+
+---
+ drivers/video/dw_mipi_dsi2.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/video/dw_mipi_dsi2.c b/drivers/video/dw_mipi_dsi2.c
+index 824443e5..88b6e946 100644
+--- a/drivers/video/dw_mipi_dsi2.c
++++ b/drivers/video/dw_mipi_dsi2.c
+@@ -380,7 +380,7 @@ static void dw_mipi_dsi2_phy_ratio_cfg(struct dw_mipi_dsi2 *dsi2)
+ 	phy_hsclk = DIV_ROUND_CLOSEST_ULL(dsi2->lane_mbps * USEC_PER_SEC, 16);
+ 
+ 	/* IPI_RATIO_MAN_CFG = PHY_HSTX_CLK / IPI_CLK */
+-	pixel_clk = mode.crtc_clock * MSEC_PER_SEC;
++	pixel_clk = mode.clock * MSEC_PER_SEC;
+ 	ipi_clk = pixel_clk / 4;
+ 
+ 	tmp = DIV_ROUND_CLOSEST_ULL(phy_hsclk << 16, ipi_clk);
+@@ -525,7 +525,7 @@ static void dw_mipi_dsi2_ipi_set(struct dw_mipi_dsi2 *dsi2)
+ 	hbp = mode.htotal - mode.hsync_end;
+ 	hline = mode.htotal;
+ 
+-	pixel_clk = mode.crtc_clock * MSEC_PER_SEC;
++	pixel_clk = mode.clock * MSEC_PER_SEC;
+ 
+ 	phy_hs_clk = DIV_ROUND_CLOSEST_ULL(dsi2->lane_mbps * USEC_PER_SEC, 16);
+ 
+-- 
+2.55.0
+

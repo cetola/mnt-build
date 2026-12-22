@@ -1,0 +1,24 @@
+From 3fd75efbd539d1f16831970692a9080fb7432ad9 Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Tue, 19 May 2026 16:40:44 +1000
+Subject: [PATCH 44/76] Register simplefb for OpenBSD framebuffer console
+
+---
+ .../defaultenv-mnt-reform2-rk3588/init/fbconsole                 | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+index f14d53e4..eb5ea1b7 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+@@ -13,6 +13,7 @@ clk_set_parent lpll pll_lpll
+ 
+ 
+ fb0.enable=1
++fb0.register_simplefb=stdout-path
+ msleep 200
+ fbconsole0.active=oe
+ fbconsole0.rotation=270
+-- 
+2.55.0
+

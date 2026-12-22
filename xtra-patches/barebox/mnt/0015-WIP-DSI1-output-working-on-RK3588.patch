@@ -1,0 +1,41 @@
+From e6fbc2ce3da1315a6e3bb465452a827ff74ffeef Mon Sep 17 00:00:00 2001
+From: ailurux <ailuruxx@gmail.com>
+Date: Wed, 21 Jan 2026 16:22:55 +1100
+Subject: [PATCH 15/76] WIP: DSI1 output working on RK3588
+
+Needed to parent DCLK_VOP2_SRC to V0PLL. DSI1 output confirmed working on RK3588 with this commit.
+
+(see https://github.com/torvalds/linux/commit/53862b991e79d8816d5ff54b5954d6a0fe1dcd4c#diff-0802c5b9660b025a56a6128bdd7d9782a59b9bc7cac80599c23de3395830b128)
+---
+ arch/arm/dts/rk3588-mnt-reform2.dts | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
+index 247910d9..2517573a 100644
+--- a/arch/arm/dts/rk3588-mnt-reform2.dts
++++ b/arch/arm/dts/rk3588-mnt-reform2.dts
+@@ -45,7 +45,7 @@ &dsi1 {
+ 	rockchip,lane-rate = <936000>;
+ 	#address-cells = <1>;
+ 	#size-cells = <0>;
+-	
++
+ 	panel {
+ 		compatible = "jdi,lt070me05000";
+ 		reg = <0>;
+@@ -80,6 +80,12 @@ &mipidcphy1 {
+ 	status = "okay";
+ };
+ 
++&vop {
++	assigned-clocks = <&cru DCLK_VOP2_SRC>;
++	assigned-clock-parents = <&cru PLL_V0PLL>;
++	status = "okay";
++};
++
+ &vp2 {
+ 	vp_out_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
+ 		reg = <ROCKCHIP_VOP2_EP_MIPI1>;
+-- 
+2.55.0
+

@@ -1,0 +1,27 @@
+From be6eb3876320d6bc5283fe62f93f1b5936509c6b Mon Sep 17 00:00:00 2001
+From: Johannes Schauer Marin Rodrigues <josch@mister-muffin.de>
+Date: Mon, 22 Jun 2026 09:58:47 +0200
+Subject: [PATCH 65/76] add
+ arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/model
+
+Init script which creates /proc/device-tree/chosen/mntre,barebox-model
+and fills it with the model name from the dtb known to barebox.
+
+Thanks: Ahmad Fatoum <a.fatoum@pengutronix.de>
+---
+ .../defaultenv-mnt-reform2-rk3588/init/model                   | 3 +++
+ 1 file changed, 3 insertions(+)
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/model
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/model b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/model
+new file mode 100644
+index 00000000..4f25e9aa
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/model
+@@ -0,0 +1,3 @@
++#!/bin/sh
++
++of_property -fs /chosen mntre,barebox-model "$global.model"
+-- 
+2.55.0
+

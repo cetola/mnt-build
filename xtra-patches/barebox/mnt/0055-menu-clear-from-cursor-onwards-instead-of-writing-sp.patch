@@ -1,0 +1,32 @@
+From 9dcee3962018bd69ec6b30470ed84c9e741461e4 Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Thu, 4 Jun 2026 15:45:45 +1000
+Subject: [PATCH 55/76] menu: clear from cursor onwards instead of writing
+ spaces
+
+Use ANSI escape sequence to clear from the cursor position to repaint the full selected item text, rather than writing spaces, as the cursor would noticably flicker previously
+---
+ common/menu.c | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/common/menu.c b/common/menu.c
+index f0fc6e73..47d86817 100644
+--- a/common/menu.c
++++ b/common/menu.c
+@@ -195,11 +195,9 @@ static void print_menu_entry(struct menu *m, struct menu_entry *me,
+ 
+ static void print_selected_full_text(struct menu *m, struct menu_entry *me)
+ {
+-	// Clear as much space as we need here
++	// Clear the space underneath the menu 
+ 	gotoXY(0, m->display_lines + m->nb_entries + 2);
+-	printf("%*c", 32, ' ');
+-	gotoXY(0, m->display_lines + m->nb_entries + 3);
+-	printf("%*c", 256, ' ');
++	puts("\e[J");
+ 	// Move the cursor back and then print the info
+ 	gotoXY(0, m->display_lines + m->nb_entries + 2);
+ 	puts("\e[7m");
+-- 
+2.55.0
+

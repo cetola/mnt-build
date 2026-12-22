@@ -339,6 +339,10 @@ fsbl_checkout_source_repo() {
 
 fsbl_apply_xtra_patches() {
   local subdir="${FSBL_PATCHES_SUBDIR:-u-boot}"
+  if [[ "$subdir" == barebox ]]; then
+    bash "$FSBL_SCRIPT_DIR/barebox-apply.sh" "$FSBL_SOURCE_REPO_DIR" || fsbl_die "barebox-apply.sh failed"
+    return 0
+  fi
   local patches_dir="${FSBL_SCRIPT_DIR}/../xtra-patches/${subdir}/${BOOTLOADER_PROJECT}"
   if [[ ! -d "$patches_dir" ]]; then
     patches_dir="${FSBL_SCRIPT_DIR}/../xtra-patches/${subdir}"

@@ -1,0 +1,43 @@
+From b23371f4185093917346d270f6a77d51994527a1 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Fri, 23 Jan 2026 23:10:50 +0100
+Subject: [PATCH 20/76] HACK/WIP change dts compat. to pocket reform, add
+ example boot entry file
+
+---
+ dts/src/arm64/rockchip/rk3588-mnt-reform2.dts | 4 ++--
+ mnt-reform-notes/boot-mmc0.conf               | 7 +++++++
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+ create mode 100644 mnt-reform-notes/boot-mmc0.conf
+
+diff --git a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
+index 379b7c8f..d7408119 100644
+--- a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
++++ b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
+@@ -15,8 +15,8 @@
+ #include "rk3588.dtsi"
+ 
+ / {
+-	model = "MNT Reform 2 with RCORE-DSI RK3588 Module";
+-	compatible = "mntre,reform2-rcore-dsi", "firefly,icore3588q", "rockchip,rk3588";
++ 	model = "MNT Pocket Reform with RCORE RK3588 Module";
++	compatible = "mntre,pocket-reform-rcore", "firefly,icore3588q", "rockchip,rk3588";
+ 
+ 	aliases {
+ 		ethernet0 = &gmac0;
+diff --git a/mnt-reform-notes/boot-mmc0.conf b/mnt-reform-notes/boot-mmc0.conf
+new file mode 100644
+index 00000000..a7ab8553
+--- /dev/null
++++ b/mnt-reform-notes/boot-mmc0.conf
+@@ -0,0 +1,7 @@
++title      Debian GNU/Linux forky/sid 
++version    6.17.13-mnt-reform-arm64
++linux      /vmlinuz-6.17.13-mnt-reform-arm64
++initrd     /initrd.img-6.17.13-mnt-reform-arm64
++devicetree /dtb-6.17.13-mnt-reform-arm64
++options    ro no_console_suspend cryptomgr.notests
++
+-- 
+2.55.0
+

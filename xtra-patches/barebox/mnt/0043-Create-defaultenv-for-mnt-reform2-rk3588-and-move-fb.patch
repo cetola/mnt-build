@@ -1,0 +1,73 @@
+From ccc33131462c903b9aa4ac281eae3784493fc83e Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Tue, 19 May 2026 16:35:50 +1000
+Subject: [PATCH 43/76] Create defaultenv for mnt-reform2-rk3588 and move
+ fbconsole script
+
+---
+ arch/arm/boards/mnt-reform2-rk3588/Makefile               | 1 +
+ arch/arm/boards/mnt-reform2-rk3588/board.c                | 3 +++
+ .../defaultenv-mnt-reform2-rk3588}/init/fbconsole         | 8 +++++++-
+ 3 files changed, 11 insertions(+), 1 deletion(-)
+ rename {defaultenv/defaultenv-2-base => arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588}/init/fbconsole (73%)
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/Makefile b/arch/arm/boards/mnt-reform2-rk3588/Makefile
+index b37b6c87..5e3732b4 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/Makefile
++++ b/arch/arm/boards/mnt-reform2-rk3588/Makefile
+@@ -1,3 +1,4 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ obj-y += board.o
+ lwl-y += lowlevel.o
++bbenv-y += defaultenv-mnt-reform2-rk3588
+\ No newline at end of file
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/board.c b/arch/arm/boards/mnt-reform2-rk3588/board.c
+index 5b32e107..eeacf51e 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/board.c
++++ b/arch/arm/boards/mnt-reform2-rk3588/board.c
+@@ -2,6 +2,7 @@
+ #include <bootsource.h>
+ #include <common.h>
+ #include <deep-probe.h>
++#include <envfs.h>
+ #include <init.h>
+ #include <mach/rockchip/bbu.h>
+ #include <gpio.h>
+@@ -41,6 +42,8 @@ static int reform2_rk3588_probe(struct device *dev)
+ 	mdelay(10);
+ 	gpio_set_value(USB_HUB_RESET, 1);
+ 
++	defaultenv_append_directory(defaultenv_mnt_reform2_rk3588);
++
+ 	return 0;
+ }
+ 
+diff --git a/defaultenv/defaultenv-2-base/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+similarity index 73%
+rename from defaultenv/defaultenv-2-base/init/fbconsole
+rename to arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+index a07dc5a0..f14d53e4 100644
+--- a/defaultenv/defaultenv-2-base/init/fbconsole
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+@@ -11,11 +11,17 @@ clk_set_parent b0pll pll_b0pll
+ clk_set_parent b1pll pll_b1pll
+ clk_set_parent lpll pll_lpll
+ 
++
+ fb0.enable=1
+ msleep 200
+ fbconsole0.active=oe
+ fbconsole0.rotation=270
+ fbconsole0.font=TER16x32
+ 
+-usb
++# Wait 3 seconds before scanning for USB devices
++echo -n "Hit any key to abort scanning for USB devices: "
++timeout -a 3
++if [ $? == 0 ]; then
++    usb
++fi
+ 
+-- 
+2.55.0
+

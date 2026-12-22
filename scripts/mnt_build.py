@@ -806,13 +806,13 @@ def build_parser() -> argparse.ArgumentParser:
         'action',
         nargs='?',
         choices=['add-remotes', 'fetch', 'status'],
-        help='add-remotes: add any remote listed under "mnt-reform-barebox" in remotes.json '
+        help='add-remotes: add any remote listed under "barebox" in remotes.json '
              'that the checkout lacks (nothing is fetched). '
              'fetch: fetch the latest from every remote in the checkout, and the '
              'tags from origin. '
-             'status: how far the checkout is from upstream and which commits and '
-             'xtra-patches upstream lacks (--verbose lists each one, --sysimage '
-             'adds the pinned SHA). All need the checkout that --dry-run creates.'
+             'status: how far the pinned release is behind upstream and which '
+             'xtra-patches upstream lacks (--verbose lists each one). '
+             'All need the checkout that --dry-run creates.'
     )
     barebox_parser.add_argument(
         '--list',
@@ -828,17 +828,12 @@ def build_parser() -> argparse.ArgumentParser:
     barebox_parser.add_argument(
         '--verbose',
         action='store_true',
-        help='With status, list every commit and patch with its category and upstream state'
+        help='With status, list every patch with its category and upstream state'
     )
     barebox_parser.add_argument(
         '--dry-run',
         action='store_true',
         help='Clone barebox repo, checkout tag, apply patches — stop before building'
-    )
-    barebox_parser.add_argument(
-        '--diff',
-        action='store_true',
-        help='Build (if needed) then byte-compare against the MNT CI artifact'
     )
     barebox_parser.add_argument(
         '--menuconfig',
@@ -930,7 +925,6 @@ def main(argv: Optional[list[str]] = None) -> int:
             return run_barebox_list()
         return run_bootloader_action(parser, args, [
             ('dry_run', barebox.prepare),
-            ('diff', barebox.diff_vs_prebuilt),
             ('menuconfig', barebox.menuconfig),
             ('clean', barebox.clean),
         ], barebox.build, "e.g. add-remotes, fetch, --list sysimage or --sysimage <name> --dry-run")

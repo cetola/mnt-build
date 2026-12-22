@@ -35,23 +35,12 @@
       }
     ]
   },
-  "mnt-reform-barebox": {
+  "barebox": {
     "remotes": [
-      {
-        "name": "mnt-reform-barebox",
-        "url": "https://source.mnt.re/reform/mnt-reform-barebox.git",
-        "is-origin": true
-      },
       {
         "name": "upstream",
         "url": "https://github.com/barebox/barebox.git",
-        "is-origin": false
-      },
-      {
-        "name": "cetola",
-        "url": "git@source.mnt.re:stephano/mnt-reform-barebox.git",
-        "push-url": "git@source.mnt.re:stephano/mnt-reform-barebox.git",
-        "is-origin": false
+        "is-origin": true
       }
     ]
   },

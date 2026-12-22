@@ -1,0 +1,27 @@
+From 6ca7eba67d703ad8920552a6b5e829ff927040f0 Mon Sep 17 00:00:00 2001
+From: Johannes Schauer Marin Rodrigues <josch@mister-muffin.de>
+Date: Thu, 18 Jun 2026 22:41:38 +0200
+Subject: [PATCH 62/76] build.sh: set -exu
+
+ * make build fail if any command fails
+ * make build verbose
+ * fail if variables are used even though they are unset
+---
+ build.sh | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/build.sh b/build.sh
+index afff037a..c5884961 100755
+--- a/build.sh
++++ b/build.sh
+@@ -1,5 +1,7 @@
+ #!/bin/sh
+ 
++set -exu
++
+ export ARCH=arm64
+ export CROSS_COMPILE=aarch64-linux-gnu-
+ cp mnt-reform-defconfig .config
+-- 
+2.55.0
+

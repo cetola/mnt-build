@@ -1,0 +1,151 @@
+From 615670b7beaccfa6b57a31c5a95e0703f5827682 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Sun, 26 Oct 2025 00:01:08 +0200
+Subject: [PATCH 01/76] initial mnt-reform2-rk3588 support
+
+---
+ arch/arm/boards/Makefile                      |  1 +
+ arch/arm/boards/mnt-reform2-rk3588/Makefile   |  3 +
+ arch/arm/boards/mnt-reform2-rk3588/board.c    | 57 +++++++++++++++++++
+ arch/arm/boards/mnt-reform2-rk3588/lowlevel.c | 25 ++++++++
+ arch/arm/mach-rockchip/Kconfig                |  6 ++
+ 5 files changed, 92 insertions(+)
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/Makefile
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/board.c
+ create mode 100644 arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
+
+diff --git a/arch/arm/boards/Makefile b/arch/arm/boards/Makefile
+index 3ea68ad4..505e4f6f 100644
+--- a/arch/arm/boards/Makefile
++++ b/arch/arm/boards/Makefile
+@@ -188,6 +188,7 @@ obj-$(CONFIG_MACH_LS1046ARDB)			+= ls1046ardb/
+ obj-$(CONFIG_MACH_TQMLS1046A)			+= tqmls1046a/
+ obj-$(CONFIG_MACH_LS1021AIOT)			+= ls1021aiot/
+ obj-$(CONFIG_MACH_MNT_REFORM)			+= mnt-reform/
++obj-$(CONFIG_MACH_MNT_REFORM2_RK3588)		+= mnt-reform2-rk3588/
+ obj-$(CONFIG_MACH_SKOV_ARM9CPU)			+= skov-arm9cpu/
+ obj-$(CONFIG_MACH_RK3562_EVB2)			+= rockchip-rk3562-evb2/
+ obj-$(CONFIG_MACH_RK3562_KICKPI_K3)		+= rockchip-rk3562-kickpi-k3/
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/Makefile b/arch/arm/boards/mnt-reform2-rk3588/Makefile
+new file mode 100644
+index 00000000..b37b6c87
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-y += board.o
++lwl-y += lowlevel.o
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/board.c b/arch/arm/boards/mnt-reform2-rk3588/board.c
+new file mode 100644
+index 00000000..8bf32e67
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/board.c
+@@ -0,0 +1,57 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <bootsource.h>
++#include <common.h>
++#include <deep-probe.h>
++#include <init.h>
++#include <mach/rockchip/bbu.h>
++
++struct reform2_model {
++	const char *name;
++	const char *shortname;
++};
++
++static int reform2_rk3588_probe(struct device *dev)
++{
++	enum bootsource bootsource = bootsource_get();
++	int instance = bootsource_get_instance();
++	const struct reform2_model *model;
++	int bbu_flags_emmc = 0;
++	int bbu_flags_sd = 0;
++
++	model = device_get_match_data(dev);
++
++	if (bootsource == BOOTSOURCE_MMC && instance == 1) {
++		of_device_enable_path("/chosen/environment-sd");
++		bbu_flags_sd |= BBU_HANDLER_FLAG_DEFAULT;
++	} else {
++		of_device_enable_path("/chosen/environment-emmc");
++		bbu_flags_emmc |= BBU_HANDLER_FLAG_DEFAULT;
++	}
++
++	rockchip_bbu_mmc_register("emmc", bbu_flags_emmc, "/dev/mmc0");
++	rockchip_bbu_mmc_register("sd", bbu_flags_sd, "/dev/mmc1");
++
++	return 0;
++}
++
++static const struct reform2_model reform2_rk3588 = {
++	.name = "MNT Reform 2 with RCORE-RK3588 Module",
++	.shortname = "reform2_rk3588",
++};
++
++static const struct of_device_id reform2_rk3588_of_match[] = {
++	{
++		.compatible = "mntre,reform2-rcore",
++		.data = &reform2_rk3588,
++	},
++	{ /* sentinel */ },
++};
++
++static struct driver reform2_rk3588_board_driver = {
++	.name = "board-reform2-rk3588",
++	.probe = reform2_rk3588_probe,
++	.of_compatible = reform2_rk3588_of_match,
++};
++coredevice_platform_driver(reform2_rk3588_board_driver);
++
++BAREBOX_DEEP_PROBE_ENABLE(reform2_rk3588_of_match);
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
+new file mode 100644
+index 00000000..8649fa6b
+--- /dev/null
++++ b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <common.h>
++#include <linux/sizes.h>
++#include <asm/barebox-arm-head.h>
++#include <asm/barebox-arm.h>
++#include <mach/rockchip/hardware.h>
++#include <mach/rockchip/atf.h>
++#include <debug_ll.h>
++#include <mach/rockchip/rockchip.h>
++
++extern char __dtb_rk3588_mnt_reform2_start[];
++
++ENTRY_FUNCTION(start_mnt_reform2, r0, r1, r2)
++{
++	putc_ll('>');
++
++	if (current_el() == 3)
++		relocate_to_adr_full(RK3588_BAREBOX_LOAD_ADDRESS);
++	else
++		relocate_to_current_adr();
++
++	setup_c();
++
++	rk3588_barebox_entry(__dtb_rk3588_mnt_reform2_start);
++}
+diff --git a/arch/arm/mach-rockchip/Kconfig b/arch/arm/mach-rockchip/Kconfig
+index 3fd4498c..9a8a1a89 100644
+--- a/arch/arm/mach-rockchip/Kconfig
++++ b/arch/arm/mach-rockchip/Kconfig
+@@ -103,6 +103,12 @@ config MACH_PINE64_PINETAB2
+ 	  - v2.0: distributed to consumers. Use this if you intend to ship
+ 	          Barebox to the general public.
+ 
++config MACH_MNT_REFORM2_RK3588
++	select ARCH_RK3588
++	bool "MNT Reform with RCORE-RK3588"
++	help
++	  Say Y here if you are using a MNT Reform with RCORE-RK3588
++
+ config MACH_PINE64_QUARTZ64
+ 	select ARCH_RK3568
+ 	bool "Pine64 Quartz64"
+-- 
+2.55.0
+

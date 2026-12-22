@@ -1,0 +1,44 @@
+From 343a64a1a20dda6ef370512968311081ceba083e Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
+ <sigrid@ftrv.se>
+Date: Mon, 14 Dec 2026 01:59:55 +0100
+Subject: [PATCH 76/76] boards: mnt-reform2-rk3588: rotate the text and show
+ logo only on pocket
+
+---
+ .../defaultenv-mnt-reform2-rk3588/init/fbconsole | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+index 5f4360e8..7796b791 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+@@ -5,17 +5,17 @@ clk_set_parent b0pll pll_b0pll
+ clk_set_parent b1pll pll_b1pll
+ clk_set_parent lpll pll_lpll
+ 
+-splash=/env/logo.png
+-
+-splash -x 0 -y 0 ${splash}
+-
+ fb0.enable=1
+ fb0.register_simplefb=stdout-path
+ msleep 200
+-fbconsole0.rotation=270
+-fbconsole0.font=TER16x32
+-# Leave space for the splash image
+-fbconsole0.margin.top=128
++
++if [ "$global.model" = "MNT Pocket Reform with RCORE RK3588 Module" ]; then
++	fbconsole0.rotation=270
++	fbconsole0.font=TER16x32
++	splash -x 0 -y 0 /env/logo.png
++	# Leave space for the splash image
++	fbconsole0.margin.top=128
++fi
+ fbconsole0.active=oe
+ 
+ # Scan for USB devices
+-- 
+2.55.0
+

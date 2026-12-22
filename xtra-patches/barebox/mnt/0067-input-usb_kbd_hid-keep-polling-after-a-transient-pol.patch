@@ -1,0 +1,38 @@
+From b20f702e625534394ece2d64ad30c55f408c58a6 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 9 Jul 2026 22:48:40 +0000
+Subject: [PATCH 67/76] input: usb_kbd_hid: keep polling after a transient poll
+ error
+
+usb_kbd_poll() returned early on any poll error other than -EAGAIN.
+This skipped the poller_call_async() reschedule at exit, so the
+keyboard poller died permanently after a single non-EAGAIN error.
+
+A poller should never die on a recoverable error: a control endpoint
+stall clears on the next SETUP packet, and the poller only needs to
+keep running for that recovery to happen.
+
+Fix: goto exit instead of returning, so the poller reschedules
+itself like the -EAGAIN case already does.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/input/usb_kbd_hid.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/input/usb_kbd_hid.c b/drivers/input/usb_kbd_hid.c
+index 5b41be4d..5e4fa193 100644
+--- a/drivers/input/usb_kbd_hid.c
++++ b/drivers/input/usb_kbd_hid.c
+@@ -108,7 +108,7 @@ static void usb_kbd_poll(void *arg)
+ 		/* exit with noreturn */
+ 		dev_err(&usbdev->dev,
+ 			"usb_submit_int_msg() failed. Keyboard disconnect?\n");
+-		return;
++		goto exit;
+ 	}
+ 
+ 	if (!memcmp(data->old, data->new, USB_KBD_BOOT_REPORT_SIZE))
+-- 
+2.55.0
+

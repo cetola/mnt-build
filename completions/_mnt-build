@@ -120,9 +120,8 @@ _mnt_build() {
         '--help[show barebox help]' \
         '--list[list configuration]:object:(sysimage)' \
         '--sysimage[target sysimage]:sysimage:('"${sysimages[*]}"')' \
-        '--verbose[with status, list every commit and patch]' \
+        '--verbose[with status, list every patch]' \
         '--dry-run[clone repo, checkout tag, apply patches]' \
-        '--diff[build if needed, then compare against the MNT CI artifact]' \
         '--menuconfig[run make menuconfig in the barebox checkout]' \
         '--clean[remove the barebox checkout entirely]' \
         '2::action:(add-remotes fetch status)'

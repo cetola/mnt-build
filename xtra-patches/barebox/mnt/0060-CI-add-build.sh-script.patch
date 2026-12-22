@@ -1,0 +1,25 @@
+From 2a040c0bc966c9e96dbe8278cceedc6c1fa0a6b9 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Thu, 18 Jun 2026 18:02:43 +0200
+Subject: [PATCH 60/76] CI: add build.sh script
+
+---
+ build.sh | 6 ++++++
+ 1 file changed, 6 insertions(+)
+ create mode 100644 build.sh
+
+diff --git a/build.sh b/build.sh
+new file mode 100644
+index 00000000..afff037a
+--- /dev/null
++++ b/build.sh
+@@ -0,0 +1,6 @@
++#!/bin/sh
++
++export ARCH=arm64
++export CROSS_COMPILE=aarch64-linux-gnu-
++cp mnt-reform-defconfig .config
++make -j $(nproc)
+-- 
+2.55.0
+

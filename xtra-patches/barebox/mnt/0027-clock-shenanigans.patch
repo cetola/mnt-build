@@ -1,0 +1,33 @@
+From abc5b2c4c8c2db4f1d2b69d46e34f46786d5f328 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Fri, 30 Jan 2026 23:46:39 +0100
+Subject: [PATCH 27/76] clock shenanigans
+
+---
+ defaultenv/defaultenv-2-base/init/fbconsole | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/defaultenv/defaultenv-2-base/init/fbconsole b/defaultenv/defaultenv-2-base/init/fbconsole
+index 436b4ee7..a07dc5a0 100644
+--- a/defaultenv/defaultenv-2-base/init/fbconsole
++++ b/defaultenv/defaultenv-2-base/init/fbconsole
+@@ -1,5 +1,16 @@
+ #!/bin/sh
+ 
++# FIXME: can it be done in DTS?
++clk_set_rate scmi_spll 702000000
++clk_set_parent v0pll pll_v0pll
++clk_set_rate pll_v0pll 1680000000
++clk_set_parent dclk_vop2_src v0pll
++
++# FIXME: investigate why these are not parented by default
++clk_set_parent b0pll pll_b0pll
++clk_set_parent b1pll pll_b1pll
++clk_set_parent lpll pll_lpll
++
+ fb0.enable=1
+ msleep 200
+ fbconsole0.active=oe
+-- 
+2.55.0
+

@@ -1,0 +1,55 @@
+From d5001f94c0dc61e5d188615b80d75d5dd17fcd8a Mon Sep 17 00:00:00 2001
+From: Sascha Hauer <s.hauer@pengutronix.de>
+Date: Mon, 28 Oct 2024 15:19:46 +0100
+Subject: [PATCH 03/76] vop2: rk3588: make windows primary
+
+Needed to register the VOP windows on RK3588 as primary windows.
+
+Signed-off-by: Sascha Hauer <s.hauer@pengutronix.de>
+---
+ drivers/video/rockchip/rockchip_vop2_reg.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/video/rockchip/rockchip_vop2_reg.c b/drivers/video/rockchip/rockchip_vop2_reg.c
+index 63d824b6..b384fec0 100644
+--- a/drivers/video/rockchip/rockchip_vop2_reg.c
++++ b/drivers/video/rockchip/rockchip_vop2_reg.c
+@@ -183,7 +183,7 @@ static const struct vop2_win_data rk3588_vop_win_data[] = {
+ 		.nformats = ARRAY_SIZE(formats_smart),
+ 		.base = 0x1800,
+ 		.layer_sel_id = 2,
+-		.type = DRM_PLANE_TYPE_OVERLAY,
++		.type = DRM_PLANE_TYPE_PRIMARY,
+ 		.max_upscale_factor = 8,
+ 		.max_downscale_factor = 8,
+ 		.dly = { 23, 45, 48 },
+@@ -194,7 +194,7 @@ static const struct vop2_win_data rk3588_vop_win_data[] = {
+ 		.nformats = ARRAY_SIZE(formats_smart),
+ 		.base = 0x1a00,
+ 		.layer_sel_id = 3,
+-		.type = DRM_PLANE_TYPE_OVERLAY,
++		.type = DRM_PLANE_TYPE_PRIMARY,
+ 		.max_upscale_factor = 8,
+ 		.max_downscale_factor = 8,
+ 		.dly = { 23, 45, 48 },
+@@ -205,7 +205,7 @@ static const struct vop2_win_data rk3588_vop_win_data[] = {
+ 		.formats = formats_smart,
+ 		.nformats = ARRAY_SIZE(formats_smart),
+ 		.layer_sel_id = 6,
+-		.type = DRM_PLANE_TYPE_OVERLAY,
++		.type = DRM_PLANE_TYPE_PRIMARY,
+ 		.max_upscale_factor = 8,
+ 		.max_downscale_factor = 8,
+ 		.dly = { 23, 45, 48 },
+@@ -216,7 +216,7 @@ static const struct vop2_win_data rk3588_vop_win_data[] = {
+ 		.nformats = ARRAY_SIZE(formats_smart),
+ 		.base = 0x1e00,
+ 		.layer_sel_id = 7,
+-		.type = DRM_PLANE_TYPE_OVERLAY,
++		.type = DRM_PLANE_TYPE_PRIMARY,
+ 		.max_upscale_factor = 8,
+ 		.max_downscale_factor = 8,
+ 		.dly = { 23, 45, 48 },
+-- 
+2.55.0
+

@@ -1,0 +1,58 @@
+From 49f3e1a029a3026c575fe1c7bfc48101aa21b622 Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Thu, 14 May 2026 17:11:40 +1000
+Subject: [PATCH 42/76] cleanup: remove unnecessary logging
+
+---
+ drivers/video/rockchip/dw_hdmi_qp-rockchip.c | 2 --
+ drivers/video/rockchip/rockchip_drm_vop2.c   | 5 -----
+ 2 files changed, 7 deletions(-)
+
+diff --git a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
+index fa6397b5..2402bb3e 100644
+--- a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
++++ b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
+@@ -64,8 +64,6 @@ static int dw_hdmi_qp_rk3588_mode_set(struct dw_hdmi_qp *dw_hdmi, void *data,
+ {
+ 	struct rockchip_hdmi_qp *hdmi = data;
+ 
+-	dev_err(hdmi->dev, "dw_hdmi_qp_rk3588_mode_set mode->clock: %d\n", mode->clock);
+-
+ 	/* Unconditionally switch to TMDS as FRL is not yet supported */
+ 	gpiod_set_value(hdmi->enable_gpio, 1);
+ 
+diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
+index b87a5ca7..daceac23 100644
+--- a/drivers/video/rockchip/rockchip_drm_vop2.c
++++ b/drivers/video/rockchip/rockchip_drm_vop2.c
+@@ -771,11 +771,8 @@ static unsigned long rk3588_calc_cru_cfg(struct vop2_video_port *vp, int id,
+ 					 u32 crtc_clock)
+ {
+ 	struct vop2 *vop2 = vp->vop2;
+-	pr_err("%s crtc_clock: %u\n", __func__, crtc_clock);
+ 	unsigned long v_pixclk = crtc_clock*1000LL; /* video timing pixclk */
+-	pr_err("%s v_pixclk: %lu\n", __func__, v_pixclk);
+ 	unsigned long dclk_core_rate = v_pixclk >> 2;
+-	pr_err("%s dclk_core_rate: %lu\n", __func__, dclk_core_rate);
+ 	unsigned long dclk_rate = v_pixclk;
+ 	unsigned long dclk_out_rate;
+ 	unsigned long if_pixclk_rate;
+@@ -804,7 +801,6 @@ static unsigned long rk3588_calc_cru_cfg(struct vop2_video_port *vp, int id,
+ 		*if_dclk_div = K;
+ 	} else if (vop2_output_if_is_dp(id)) {
+ 		dclk_out_rate = v_pixclk >> 2;
+-		pr_err("%s dclk_out_rate: %lu\n", __func__, dclk_out_rate);
+ 
+ 		dclk_rate = rk3588_calc_dclk(dclk_out_rate, 600000);
+ 		if (!dclk_rate) {
+@@ -1133,7 +1129,6 @@ static void vop2_crtc_atomic_enable(struct vop2_video_port *vp,
+ 	// HACK: Make sure parent clock gets set
+ 	// because dclk_vop2 will not set the rate 
+ 	// on the parent
+-	pr_err("%s vp->id: %d\n", __func__, vp->id);
+ 	if (vp->id == 2) {
+ 		vp->dclk_src = clk_get_parent(vp->dclk);
+ 		if (vp->dclk_src) {
+-- 
+2.55.0
+

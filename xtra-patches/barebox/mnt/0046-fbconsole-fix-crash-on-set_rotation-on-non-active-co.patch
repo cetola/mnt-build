@@ -1,0 +1,37 @@
+From 27dd4b330cf8fc506a7352ec62bbca25b683566f Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Tue, 26 May 2026 12:10:19 +1000
+Subject: [PATCH 46/76] fbconsole: fix crash on set_rotation on non active
+ console
+
+Changes the behaviour of set_rotation to match other setters, only calling cls() and setup_font() if the console is active. This allows for setting the rotation before activating the console so that the change in rotation isn't apparent, and prevents a crash that occurs if the rotation parameter is modified when the console is not active.
+---
+ drivers/video/fbconsole.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/video/fbconsole.c b/drivers/video/fbconsole.c
+index a86005ad..a7eba559 100644
+--- a/drivers/video/fbconsole.c
++++ b/drivers/video/fbconsole.c
+@@ -1019,11 +1019,16 @@ static int set_margin(struct param_d *p, void *vpriv)
+ static int set_rotation(struct param_d *p, void *vpriv)
+ {
+ 	struct fbc_priv *priv = vpriv;
++	struct console_device *cdev = &priv->cdev;
+ 
+-	cls(priv);
++	if (cdev->f_active & (CONSOLE_STDOUT | CONSOLE_STDERR)) {
++		cls(priv);
++	}
+ 	priv->cur.x = priv->cur.y = 0;
+ 	priv->saved.x = priv->saved.y = 0;
+-	setup_font(priv);
++	if (cdev->f_active & (CONSOLE_STDOUT | CONSOLE_STDERR)) {
++		setup_font(priv);
++	}
+ 
+ 	return 0;
+ }
+-- 
+2.55.0
+

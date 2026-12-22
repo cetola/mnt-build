@@ -1,0 +1,48 @@
+From e286d56ed9c03ffe61b7db824bccfebd31619473 Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Tue, 26 May 2026 17:03:07 +1000
+Subject: [PATCH 49/76] Move scmi_spll rate setting from fbconsole script to
+ dts
+
+---
+ .../defaultenv-mnt-reform2-rk3588/init/fbconsole   |  1 -
+ arch/arm/dts/rk3588-mnt-pocket-reform.dts          | 14 ++++++++++++++
+ 2 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+index 1b9a1917..fb749755 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+@@ -1,7 +1,6 @@
+ #!/bin/sh
+ 
+ # FIXME: can it be done in DTS?
+-clk_set_rate scmi_spll 702000000
+ clk_set_parent v0pll pll_v0pll
+ clk_set_rate pll_v0pll 1680000000
+ clk_set_parent dclk_vop2_src v0pll
+diff --git a/arch/arm/dts/rk3588-mnt-pocket-reform.dts b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
+index 12730d0b..f9200669 100644
+--- a/arch/arm/dts/rk3588-mnt-pocket-reform.dts
++++ b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
+@@ -1085,3 +1085,17 @@ vp2_out_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
+ &mipidcphy1 {
+ 	status = "okay";
+ };
++
++// Used to set the rate of scmi_spll, the rest should match rk5388.dtsi
++&scmi_clk {
++	assigned-clocks =
++		<&scmi_clk SCMI_CLK_CPUL>,
++		<&scmi_clk SCMI_CLK_CPUB01>,
++		<&scmi_clk SCMI_CLK_CPUB23>,
++		<&scmi_clk SCMI_SPLL>;
++	assigned-clock-rates =
++		<1200000000>,
++		<1200000000>,
++		<1200000000>,
++		<702000000>;
++};
+-- 
+2.55.0
+

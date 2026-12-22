@@ -1,0 +1,452 @@
+From 2894526dcd4668a3edb0051c69ec5731351272cd Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
+ <sigrid@ftrv.se>
+Date: Mon, 14 Dec 2026 00:57:26 +0100
+Subject: [PATCH 75/76] vide: add sn65dsi86 bridge support (MNT Reform 2)
+
+This is originally implemented by cinap_lenrek with some
+additions from me, on the boundary fork of u-boot.
+LCDIF was stripped out and the driver adapted to barebox.
+---
+ arch/arm/boards/mnt-reform2-rk3588/board.c |   3 +
+ arch/arm/dts/rk3588-mnt-reform2-dsi.dts    |   1 +
+ drivers/video/Kconfig                      |   9 +
+ drivers/video/Makefile                     |   1 +
+ drivers/video/sn65dsi86.c                  | 367 +++++++++++++++++++++
+ 5 files changed, 381 insertions(+)
+ create mode 100644 drivers/video/sn65dsi86.c
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/board.c b/arch/arm/boards/mnt-reform2-rk3588/board.c
+index eeacf51e..7c9e74cf 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/board.c
++++ b/arch/arm/boards/mnt-reform2-rk3588/board.c
+@@ -42,6 +42,9 @@ static int reform2_rk3588_probe(struct device *dev)
+ 	mdelay(10);
+ 	gpio_set_value(USB_HUB_RESET, 1);
+ 
++	// have to probe/attach early for video to work
++	of_device_ensure_probed_by_alias("sn65dsi86");
++
+ 	defaultenv_append_directory(defaultenv_mnt_reform2_rk3588);
+ 
+ 	return 0;
+diff --git a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
+index f14431d2..926bc264 100644
+--- a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
++++ b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
+@@ -24,6 +24,7 @@ aliases {
+ 		serial2 = &uart2;
+ 		mmc0 = &sdhci;
+ 		mmc1 = &sdmmc;
++		sn65dsi86 = &edp_bridge;
+ 	};
+ 
+ 	chosen {
+diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
+index 5412f202..8d6d5d9b 100644
+--- a/drivers/video/Kconfig
++++ b/drivers/video/Kconfig
+@@ -187,6 +187,15 @@ config DRIVER_VIDEO_TC358767
+ 	help
+ 	  The TC358767A is a DSI/DPI to eDP video encoder chip
+ 
++config DRIVER_VIDEO_SN65DSI86
++	bool "SN65DSI86 MIPI DSI to eDP bridge"
++	select VIDEO_VPL
++	depends on I2C
++	depends on OFTREE && OFDEVICE
++	depends on DRIVER_VIDEO_MIPI_DSI
++	help
++	  The SN65DSI86 is a MIPI DSI to eDP bridge.
++
+ config DRIVER_VIDEO_SIMPLE_PANEL
+ 	bool "Simple panel support"
+ 	select VIDEO_VPL
+diff --git a/drivers/video/Makefile b/drivers/video/Makefile
+index 07c9a429..8e7d3adc 100644
+--- a/drivers/video/Makefile
++++ b/drivers/video/Makefile
+@@ -9,6 +9,7 @@ obj-$(CONFIG_FRAMEBUFFER_CONSOLE) += fbconsole.o
+ obj-$(CONFIG_VIDEO_VPL) += vpl.o
+ obj-$(CONFIG_DRIVER_VIDEO_MTL017) += mtl017.o
+ obj-$(CONFIG_DRIVER_VIDEO_TC358767) += tc358767.o
++obj-$(CONFIG_DRIVER_VIDEO_SN65DSI86) += sn65dsi86.o
+ obj-$(CONFIG_DRIVER_VIDEO_SIMPLE_PANEL) += simple-panel.o
+ obj-$(CONFIG_DRIVER_VIDEO_MIPI_DBI) += mipi_dbi.o
+ obj-$(CONFIG_DRIVER_VIDEO_MIPI_DSI) += mipi_dsi.o
+diff --git a/drivers/video/sn65dsi86.c b/drivers/video/sn65dsi86.c
+new file mode 100644
+index 00000000..0301d29e
+--- /dev/null
++++ b/drivers/video/sn65dsi86.c
+@@ -0,0 +1,367 @@
++#include <common.h>
++#include <i2c/i2c.h>
++#include <linux/regmap.h>
++#include <linux/gpio/consumer.h>
++#include <of_graph.h>
++#include <video/backlight.h>
++#include <video/drm/drm_connector.h>
++#include <video/media-bus-format.h>
++#include <video/mipi_dsi.h>
++#include <video/vpl.h>
++
++struct video_mode {
++	int	pixclk;
++	int	hactive;
++	int	vactive;
++	int	hblank;
++	int	vblank;
++	int	hso;
++	int	vso;
++	int	hspw;
++	int	vspw;
++	char	vsync_pol;
++	char	hsync_pol;
++};
++
++struct dsi_cfg {
++	int	lanes;
++	int	hs_clk;
++};
++
++struct sn65dsi86_priv {
++	struct device *dev;
++	struct regmap *regmap;
++	struct gpio_desc *enable_gpio;
++
++	struct device_node *host_node;
++	struct mipi_dsi_device *dsi;
++
++	struct device_node *panel_node;
++	struct device_node *backlight_node;
++	struct backlight_device *backlight;
++
++	struct video_mode mode;
++	struct dsi_cfg cfg;
++	struct display_timings timings;
++
++	bool on;
++	bool enabled;
++
++	struct vpl vpl;
++};
++
++static const struct regmap_config regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = 0xFF,
++};
++
++static int
++i2cwritebyte(struct sn65dsi86_priv *bridge, int reg, unsigned char val)
++{
++	if(regmap_write(bridge->regmap, reg, val))
++		return -1;
++
++	dev_dbg(bridge->dev, "i2cwritebyte %x <- %x\n", reg, val);
++	return 0;
++}
++
++static int
++i2creadbyte(struct sn65dsi86_priv *bridge, int reg)
++{
++	unsigned int val = 0;
++
++	if(regmap_read(bridge->regmap, reg, &val))
++		return -1;
++
++	dev_dbg(bridge->dev, "i2creadbyte %x -> %x\n", reg, val);
++	return val;
++}
++
++static void
++bridgeinit(struct sn65dsi86_priv *bridge, struct video_mode *mode, struct dsi_cfg *cfg)
++{
++	int n;
++
++	// soft reset
++	i2cwritebyte(bridge, 0x09, 1);
++	while(i2creadbyte(bridge, 0x09) & 1)
++		;
++
++	// clock derived from dsi clock
++	switch(cfg->hs_clk/2000000){
++	case 384:
++	default:	n = 1 << 1; break;
++	case 416:	n = 2 << 1; break;
++	case 468:	n = 0 << 1; break;
++	case 486:	n = 3 << 1; break;
++	case 461:	n = 4 << 1; break;
++	}
++	i2cwritebyte(bridge, 0x0a, n);
++
++	// single channel A
++	n = 1<<5 | (cfg->lanes-4)<<3 | 3<<1;
++	i2cwritebyte(bridge, 0x10, n);
++
++	// Enhanced framing and ASSR
++	i2cwritebyte(bridge, 0x5a, 0x05);
++
++	// 2 DP lanes w/o SSC
++	i2cwritebyte(bridge, 0x93, 0x20);
++
++	// 2.7Gbps DP data rate
++	i2cwritebyte(bridge, 0x94, 0x80);
++
++	// Enable PLL and confirm PLL is locked
++	i2cwritebyte(bridge, 0x0d, 0x01);
++
++	// wait for PLL to lock
++	while((i2creadbyte(bridge, 0x0a) & 0x80) == 0)
++		;
++
++	// Enable ASSR on display
++	i2cwritebyte(bridge, 0x64, 0x01);
++	i2cwritebyte(bridge, 0x75, 0x01);
++	i2cwritebyte(bridge, 0x76, 0x0a);
++	i2cwritebyte(bridge, 0x77, 0x01);
++	i2cwritebyte(bridge, 0x78, 0x81);
++
++	// Train link and confirm trained
++	i2cwritebyte(bridge, 0x96, 0x0a);
++	while(i2creadbyte(bridge, 0x96) != 1)
++		;
++
++	// video timings
++	i2cwritebyte(bridge, 0x20, mode->hactive & 0xFF);
++	i2cwritebyte(bridge, 0x21, mode->hactive >> 8);
++	i2cwritebyte(bridge, 0x24, mode->vactive & 0xFF);
++	i2cwritebyte(bridge, 0x25, mode->vactive >> 8);
++	i2cwritebyte(bridge, 0x2c, mode->hspw);
++	i2cwritebyte(bridge, 0x2d, mode->hspw>>8 | (mode->hsync_pol=='-')<<7);
++	i2cwritebyte(bridge, 0x30, mode->vspw);
++	i2cwritebyte(bridge, 0x31, mode->vspw>>8 | (mode->vsync_pol=='-')<<7);
++	i2cwritebyte(bridge, 0x34, mode->hblank - mode->hspw - mode->hso);
++	i2cwritebyte(bridge, 0x36, mode->vblank - mode->vspw - mode->vso);
++	i2cwritebyte(bridge, 0x38, mode->hso);
++	i2cwritebyte(bridge, 0x3a, mode->vso);
++
++	// Enable video stream, ASSR, enhanced framing
++	i2cwritebyte(bridge, 0x5a, 0x0d);
++}
++
++static void
++videomode(struct video_mode *mode, struct fb_videomode *fb)
++{
++	memset(mode, 0, sizeof(*mode));
++
++	mode->pixclk = 1000000000000ULL / fb->pixclock.ps;
++
++	mode->hactive = fb->xres;					/* horizontal active */
++	mode->hblank = fb->left_margin + fb->right_margin + fb->hsync_len;	/* horizontal blanking */
++	mode->vactive = fb->yres;					/* vertical active */
++	mode->vblank = fb->upper_margin + fb->lower_margin + fb->vsync_len;	/* vertical blanking */
++	mode->hso = fb->right_margin;		/* horizontal sync offset */
++	mode->hspw = fb->hsync_len;		/* horizontal sync pulse width */
++	mode->vso = fb->lower_margin;		/* vertical sync offset */
++	mode->vspw = fb->vsync_len;		/* vertical sync pulse width */
++
++	mode->vsync_pol = (fb->sync & FB_SYNC_VERT_HIGH_ACT) ? '+' : '-';
++	mode->hsync_pol = (fb->sync & FB_SYNC_HOR_HIGH_ACT) ? '+' : '-';
++}
++
++static const struct fb_videomode innolux_n125hce_gn1_mode = {
++	.pixclock = KHZ2PICOS(162000),
++	.xres = 1920,
++	.right_margin = 40,
++	.left_margin = 100,
++	.yres = 1080,
++	.lower_margin = 4,
++	.upper_margin = 24,
++	.hsync_len = 40,
++	.vsync_len = 4,
++};
++
++static int
++setbacklight(struct sn65dsi86_priv *bridge, bool on)
++{
++	if (!bridge->backlight_node)
++		return 0;
++
++	if (!bridge->backlight) {
++		bridge->backlight = of_backlight_find(bridge->backlight_node);
++		if (!bridge->backlight) {
++			dev_err(bridge->dev, "Cannot find backlight\n");
++			return -ENODEV;
++		}
++	}
++
++	if (on)
++		return backlight_set_brightness_default(bridge->backlight);
++
++	return backlight_set_brightness(bridge->backlight, 0);
++}
++
++static void
++bridgeon(struct sn65dsi86_priv *bridge)
++{
++	if (bridge->on)
++		return;
++
++	bridge->on = true;
++
++	if (bridge->enable_gpio)
++		gpiod_set_value(bridge->enable_gpio, 1);
++	mdelay(400);
++}
++
++static int sn65dsi86_ioctl(struct vpl *vpl, unsigned int port, unsigned int cmd, void *ptr)
++{
++	struct sn65dsi86_priv *bridge = container_of(vpl, struct sn65dsi86_priv, vpl);
++	struct display_timings *timings;
++	struct drm_display_info *display_info;
++	u32 *bus_format;
++	int ret = 0;
++
++	switch (cmd) {
++	case VPL_GET_VIDEOMODES:
++		timings = ptr;
++		bridgeon(bridge);
++		setbacklight(bridge, true);
++		*timings = bridge->timings;
++		break;
++	case VPL_ENABLE:
++		if (!bridge->enabled) {
++			bridge->cfg.hs_clk = (unsigned long long)bridge->mode.pixclk * 24 / bridge->cfg.lanes;
++			/* enable display port bridge */
++			bridgeinit(bridge, &bridge->mode, &bridge->cfg);
++			bridge->enabled = true;
++		}
++		break;
++	case VPL_DISABLE:
++		if (bridge->enabled) {
++			/* bridge output off */
++			i2cwritebyte(bridge, 0x5a, 0x05);
++			bridge->enabled = false;
++		}
++		break;
++	case VPL_UNPREPARE:
++		if (bridge->on) {
++			/* ML_TX_MODE off */
++			i2cwritebyte(bridge, 0x96, 0);
++			/* DP lanes not configured */
++			i2cwritebyte(bridge, 0x93, 0);
++			/* DP PLL off */
++			i2cwritebyte(bridge, 0x0d, 0);
++
++			setbacklight(bridge, false);
++
++			/* turn off the bridge */
++			if (bridge->enable_gpio)
++				gpiod_set_value(bridge->enable_gpio, 0);
++			bridge->on = false;
++		}
++		break;
++	case VPL_GET_BUS_FORMAT:
++		bus_format = ptr;
++		*bus_format = MEDIA_BUS_FMT_RGB888_1X24;
++		break;
++	case VPL_GET_DISPLAY_INFO:
++		display_info = ptr;
++		display_info->bpc = 8;
++		break;
++	default:
++		break;
++	}
++
++	return ret;
++}
++
++static int
++attachhost(struct sn65dsi86_priv *bridge)
++{
++	struct mipi_dsi_device_info info = {
++		.type = "sn65dsi86-bridge",
++		.channel = 0,
++	};
++	struct mipi_dsi_host *host;
++	int ret;
++
++	ret = of_device_ensure_probed(bridge->host_node);
++	if (ret)
++		return dev_err_probe(bridge->dev, ret, "failed to probe DSI host\n");
++
++	host = of_find_mipi_dsi_host_by_node(bridge->host_node);
++	if (!host)
++		return dev_err_probe(bridge->dev, -ENODEV, "DSI host not registered\n");
++
++	bridge->dsi = mipi_dsi_device_register_full(host, &info);
++	if (IS_ERR(bridge->dsi))
++		return dev_err_probe(bridge->dev, PTR_ERR(bridge->dsi), "failed to register DSI device\n");
++
++	bridge->dsi->lanes = 4;
++	bridge->dsi->format = MIPI_DSI_FMT_RGB888;
++	bridge->dsi->mode_flags = MIPI_DSI_MODE_VIDEO;
++
++	return mipi_dsi_attach(bridge->dsi);
++}
++
++static int sn65dsi86_probe(struct device *dev)
++{
++	struct i2c_client *client = to_i2c_client(dev);
++	struct sn65dsi86_priv *bridge;
++	int ret;
++
++	bridge = xzalloc(sizeof(*bridge));
++	bridge->dev = dev;
++	dev_set_drvdata(dev, bridge);
++
++	bridge->regmap = regmap_init_i2c(client, &regmap_config);
++	if (IS_ERR(bridge->regmap))
++		return dev_err_probe(dev, PTR_ERR(bridge->regmap), "regmap i2c init failed\n");
++
++	bridge->enable_gpio = gpiod_get_optional(dev, "enable", GPIOD_OUT_LOW);
++	if (IS_ERR(bridge->enable_gpio))
++		return dev_err_probe(dev, PTR_ERR(bridge->enable_gpio), "cannot get the enable gpio\n");
++
++	bridge->cfg.lanes = 4;
++
++	bridge->timings.num_modes = 1;
++	bridge->timings.modes = xmemdup(&innolux_n125hce_gn1_mode, sizeof(innolux_n125hce_gn1_mode));
++	videomode(&bridge->mode, bridge->timings.modes);
++
++	bridge->host_node = of_graph_get_remote_node(dev->of_node, 0, 0);
++	if (!bridge->host_node)
++		return dev_err_probe(dev, -ENODEV, "remote dsi host node not found\n");
++
++	bridge->panel_node = of_graph_get_remote_node(dev->of_node, 1, 0);
++	if (bridge->panel_node) {
++		bridge->backlight_node = of_parse_phandle(bridge->panel_node, "backlight", 0);
++		if (bridge->backlight_node)
++			of_device_ensure_probed(bridge->backlight_node);
++	}
++
++	bridge->vpl.node = dev->of_node;
++	bridge->vpl.ioctl = sn65dsi86_ioctl;
++	ret = vpl_register(&bridge->vpl);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to register vpl\n");
++
++	ret = attachhost(bridge);
++	if (ret)
++		return ret;
++
++	return 0;
++}
++
++static const struct of_device_id sn65dsi86_of_match[] = {
++	{ .compatible = "ti,sn65dsi86" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sn65dsi86_of_match);
++
++static struct driver sn65dsi86_driver = {
++	.name = "sn65dsi86",
++	.probe = sn65dsi86_probe,
++	.of_compatible = DRV_OF_COMPAT(sn65dsi86_of_match),
++};
++device_i2c_driver(sn65dsi86_driver);
+-- 
+2.55.0
+

@@ -1,0 +1,64 @@
+From e954e2167fa7b1925b6903f4059baacd2faa4524 Mon Sep 17 00:00:00 2001
+From: ailurux <ailuruxx@gmail.com>
+Date: Wed, 18 Feb 2026 15:15:51 +1100
+Subject: [PATCH 37/76] fix: Also include rk3588.dtsi in reform dts files
+
+Without the SCMI clock rates getting set from arch/arm/dts/rk3588.dtsi, booting linux takes much longer (around 2 minutes longer in my testing).
+---
+ arch/arm/dts/rk3588-mnt-pocket-reform.dts | 1 +
+ arch/arm/dts/rk3588-mnt-reform-next.dts   | 1 +
+ arch/arm/dts/rk3588-mnt-reform2-dsi.dts   | 1 +
+ arch/arm/dts/rk3588-mnt-reform2.dts       | 1 +
+ 4 files changed, 4 insertions(+)
+
+diff --git a/arch/arm/dts/rk3588-mnt-pocket-reform.dts b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
+index 3fc12b32..48040a8e 100644
+--- a/arch/arm/dts/rk3588-mnt-pocket-reform.dts
++++ b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
+@@ -13,6 +13,7 @@
+ #include <dt-bindings/usb/pd.h>
+ #include <dt-bindings/soc/rockchip,vop2.h>
+ #include "arm64/rockchip/rk3588.dtsi"
++#include "rk3588.dtsi"
+ 
+ / {
+ 	model = "MNT Pocket Reform with RCORE RK3588 Module";
+diff --git a/arch/arm/dts/rk3588-mnt-reform-next.dts b/arch/arm/dts/rk3588-mnt-reform-next.dts
+index 6c619db2..1a140600 100644
+--- a/arch/arm/dts/rk3588-mnt-reform-next.dts
++++ b/arch/arm/dts/rk3588-mnt-reform-next.dts
+@@ -13,6 +13,7 @@
+ #include <dt-bindings/usb/pd.h>
+ #include <dt-bindings/soc/rockchip,vop2.h>
+ #include "arm64/rockchip/rk3588.dtsi"
++#include "rk3588.dtsi"
+ 
+ / {
+ 	model = "MNT Reform Next with RCORE RK3588 Module";
+diff --git a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
+index 0548dcc5..e6a9b679 100644
+--- a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
++++ b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
+@@ -13,6 +13,7 @@
+ #include <dt-bindings/usb/pd.h>
+ #include <dt-bindings/soc/rockchip,vop2.h>
+ #include "arm64/rockchip/rk3588.dtsi"
++#include "rk3588.dtsi"
+ 
+ / {
+ 	model = "MNT Reform 2 with RCORE-DSI RK3588 Module";
+diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
+index e165e50a..a4413ed8 100644
+--- a/arch/arm/dts/rk3588-mnt-reform2.dts
++++ b/arch/arm/dts/rk3588-mnt-reform2.dts
+@@ -13,6 +13,7 @@
+ #include <dt-bindings/usb/pd.h>
+ #include <dt-bindings/soc/rockchip,vop2.h>
+ #include "arm64/rockchip/rk3588.dtsi"
++#include "rk3588.dtsi"
+ 
+ / {
+ 	model = "MNT Reform 2 with RCORE RK3588 Module";
+-- 
+2.55.0
+

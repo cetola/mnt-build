@@ -1,0 +1,57 @@
+From 193081593edf45d6ca95dc757ad156c52211b84f Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 21 Dec 2026 10:00:10 -0800
+Subject: [PATCH] phy: rockchip: samsung-hdptx: switch to determine_rate
+
+barebox 2026.12 removed clk_ops.round_rate, so the driver no longer
+builds. Implement determine_rate with the same checks.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+index 5e6275d581..f0ac7dcd95 100644
+--- a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
++++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+@@ -991,14 +991,15 @@ static unsigned long rk_hdptx_phy_clk_recalc_rate(struct clk_hw *hw,
+ 	return hdptx->rate;
+ }
+ 
+-static long rk_hdptx_phy_clk_round_rate(struct clk_hw *hw, unsigned long rate,
+-					unsigned long *parent_rate)
++static int rk_hdptx_phy_clk_determine_rate(struct clk_hw *hw,
++					   struct clk_rate_request *req)
+ {
++	unsigned long rate = req->rate;
+ 	u32 bit_rate = rate / 100;
+ 	int i;
+ 
+ 	if (rate > HDMI20_MAX_RATE)
+-		return rate;
++		return 0;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(ropll_tmds_cfg); i++)
+ 		if (bit_rate == ropll_tmds_cfg[i].bit_rate)
+@@ -1008,7 +1009,7 @@ static long rk_hdptx_phy_clk_round_rate(struct clk_hw *hw, unsigned long rate,
+ 	    !rk_hdptx_phy_clk_pll_calc(bit_rate, NULL))
+ 		return -EINVAL;
+ 
+-	return rate;
++	return 0;
+ }
+ 
+ static int rk_hdptx_phy_clk_set_rate(struct clk_hw *hw, unsigned long rate,
+@@ -1023,7 +1024,7 @@ static const struct clk_ops hdptx_phy_clk_ops = {
+ 	.enable = rk_hdptx_phy_clk_prepare,
+ 	.disable = rk_hdptx_phy_clk_unprepare,
+ 	.recalc_rate = rk_hdptx_phy_clk_recalc_rate,
+-	.round_rate = rk_hdptx_phy_clk_round_rate,
++	.determine_rate = rk_hdptx_phy_clk_determine_rate,
+ 	.set_rate = rk_hdptx_phy_clk_set_rate,
+ };
+ 
+-- 
+2.43.0
+

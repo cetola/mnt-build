@@ -14,11 +14,14 @@ from types import SimpleNamespace
 
 import bootloader_common as common
 from config import REMOTES_FILE, load_bootloader_url
-from barebox_status import BareboxStatus
+from barebox_status import PATCH_SETS, BareboxStatus
 from errors import BuildError
 from git_remotes import GitRemotes
 from logging_setup import setup_logging
 from runner import CommandRunner
+
+# All sysimages share one pin unless a machine conf overrides it.
+DEFAULT_SYSIMAGE = "pocket-reform-system-rk3588"
 
 
 @dataclass
@@ -39,11 +42,11 @@ class BareboxManager:
         self.root = mnt_build_root
         self._query_script = mnt_build_root / "scripts" / "barebox-query.sh"
         self._patches_root = mnt_build_root / "xtra-patches" / "barebox"
+        self._apply_script = mnt_build_root / "scripts" / "barebox-apply.sh"
         self._barebox_root = mnt_build_root / "barebox"
 
     def _patch_count(self) -> int:
-        return len(list(self._patches_root.glob("*.patch"))) \
-            if self._patches_root.is_dir() else 0
+        return len(self._patches())
 
     def _has_checkout(self) -> bool:
         return self._barebox_root.is_dir()
@@ -81,19 +84,15 @@ class BareboxManager:
         )
         return result.stdout.strip() if result.returncode == 0 else None
 
+    def _patches(self) -> list[Path]:
+        return [p for name in PATCH_SETS
+                for p in sorted((self._patches_root / name).glob("*.patch"))]
+
     def _apply_patches(self, checkout_dir: Path) -> int:
-        patches = sorted(self._patches_root.glob("*.patch")) \
-            if self._patches_root.is_dir() else []
-        if not patches:
-            print("[barebox] No patches to apply (xtra-patches/barebox/ is empty)")
-        else:
-            print(f"[barebox] Applying {len(patches)} patch(es) from "
-                  "xtra-patches/barebox/ ...")
-            subprocess.run(
-                ["git", "-C", str(checkout_dir), "am",
-                 *[str(p) for p in patches]],
-                check=True,
-            )
+        result = subprocess.run(["bash", str(self._apply_script), str(checkout_dir)])
+        if result.returncode != 0:
+            print("[barebox] ERROR: could not apply the patches", file=sys.stderr)
+            return 1
         print("[barebox] Checkout ready at: barebox/")
         return 0
 
@@ -101,7 +100,7 @@ class BareboxManager:
         logger = setup_logging(None)
         runner = CommandRunner(SimpleNamespace(log_file=None), logger)
         return GitRemotes(self._barebox_root, self.root / REMOTES_FILE,
-                          "mnt-reform-barebox",
+                          "barebox",
                           runner.run, logger)
 
     def _ensure_remotes(self) -> bool:
@@ -139,16 +138,16 @@ class BareboxManager:
             return 1
         try:
             remotes = self._remotes()
-            origin, upstream = remotes.origin(), remotes.resolve("upstream")
+            upstream = remotes.origin()
         except BuildError as e:
             print(f"[barebox] ERROR: {e}", file=sys.stderr)
             return 1
-        if not origin or not upstream:
-            print("[barebox] ERROR: origin or upstream remote missing. "
+        if not upstream:
+            print("[barebox] ERROR: origin remote missing. "
                   "Run: mnt-build barebox add-remotes", file=sys.stderr)
             return 1
-        pin = self._resolve_ref(self._barebox_root, self.get_info(sysimage).tag) if sysimage else None
-        return BareboxStatus(self._barebox_root, self._patches_root, origin, upstream).show(pin, verbose)
+        pin = self.get_info(sysimage or DEFAULT_SYSIMAGE).tag
+        return BareboxStatus(self._barebox_root, self._patches_root, upstream).show(pin, verbose)
 
     def prepare(self, sysimage: str) -> int:
         """Clone barebox repo, checkout tag, apply local patches. Stops before building."""
@@ -307,8 +306,7 @@ class BareboxManager:
         size = output_path.stat().st_size
         elapsed_str = f"{int(elapsed // 60)}m {int(elapsed % 60)}s"
 
-        patch_files = sorted(self._patches_root.glob("*.patch")) \
-            if self._patches_root.is_dir() else []
+        patch_files = self._patches()
 
         rel_artifact = output_path.relative_to(self.root) \
             if output_path.is_relative_to(self.root) else output_path
@@ -331,7 +329,7 @@ class BareboxManager:
         if patch_files:
             lines.append(f"Xtra patches: {len(patch_files)} applied")
             for p in patch_files:
-                lines.append(f"  {p.name}")
+                lines.append(f"  {p.parent.name}/{p.name}")
         else:
             lines.append("Xtra patches: none")
 
@@ -372,45 +370,6 @@ class BareboxManager:
         with open(log_path, "a") as log_fh:
             for line in lines:
                 log_fh.write(line + "\n")
-
-    @staticmethod
-    def _built_artifact(downloads_dir: Path, artifact_name: str) -> Path | None:
-        """The image that build() copied to downloads_dir, or None."""
-        if artifact_name:
-            path = downloads_dir / artifact_name
-            return path if path.is_file() else None
-        images = list(downloads_dir.glob("barebox-*.img")) if downloads_dir.is_dir() else []
-        return max(images, key=lambda p: p.stat().st_mtime) if images else None
-
-    def diff_vs_prebuilt(self, sysimage: str) -> int:
-        """Build (if needed) then byte-level diff against the MNT CI artifact."""
-        info = self.get_info(sysimage)
-        if not info.project:
-            print(f"[barebox] barebox is not supported for sysimage '{sysimage}'",
-                  file=sys.stderr)
-            return 1
-
-        downloads_dir = self.root / "image-gen" / "downloads"
-        built_artifact = self._built_artifact(downloads_dir, info.artifact)
-
-        if built_artifact is None:
-            print("[barebox] No built artifact found — building first ...")
-            rc = self.build(sysimage)
-            if rc != 0:
-                return rc
-            built_artifact = self._built_artifact(downloads_dir, info.artifact)
-            if built_artifact is None:
-                print(f"[barebox] ERROR: the build left no image in {downloads_dir}", file=sys.stderr)
-                return 1
-
-        url = (
-            f"https://source.mnt.re/reform/{info.project}"
-            f"/-/jobs/artifacts/{info.tag}/raw/images/{built_artifact.name}?job=build"
-        )
-        return common.diff_against_prebuilt(
-            "Barebox Diff Report", built_artifact, info.config_source,
-            downloads_dir / "prebuilt-ref" / built_artifact.name, url, with_sha256=False,
-        )
 
     def menuconfig(self, sysimage: str,
                    cross_compile: str = "aarch64-linux-gnu-") -> int:

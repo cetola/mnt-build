@@ -1,0 +1,127 @@
+From b7646bd0906e6543537b940eb116d726b22d7f5c Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Thu, 4 Jun 2026 15:06:14 +1000
+Subject: [PATCH 54/76] menu: automatically truncate to smallest console width
+ if not explicitly set
+
+---
+ common/console.c  | 16 ++++++++++++++++
+ common/menu.c     | 31 ++++++++++++++++++++++++++++---
+ include/console.h |  2 ++
+ 3 files changed, 46 insertions(+), 3 deletions(-)
+
+diff --git a/common/console.c b/common/console.c
+index 0722af0a..7e769c9e 100644
+--- a/common/console.c
++++ b/common/console.c
+@@ -132,6 +132,22 @@ unsigned console_get_active(struct console_device *cdev)
+ 	return cdev->f_active;
+ }
+ 
++unsigned console_get_width(struct console_device *cdev)
++{
++	int rows = 0, cols = 0;
++	/* Parameter will just report 0x0 on errors) */
++	(void)term_cdev_get_size(cdev, &cols, &rows);
++	return cols;
++}
++
++unsigned console_get_height(struct console_device *cdev)
++{
++	int rows = 0, cols = 0;
++	/* Parameter will just report 0x0 on errors) */
++	(void)term_cdev_get_size(cdev, &cols, &rows);
++	return rows;
++}
++
+ static int console_active_set(struct param_d *param, void *priv)
+ {
+ 	struct console_device *cdev = priv;
+diff --git a/common/menu.c b/common/menu.c
+index 2eb99f18..f0fc6e73 100644
+--- a/common/menu.c
++++ b/common/menu.c
+@@ -3,6 +3,7 @@
+  * (C) Copyright 2009-2010 Jean-Christophe PLAGNIOL-VILLARD <plagnioj@jcrosoft.com>
+  */
+ 
++#include "console.h"
+ #include <common.h>
+ #include <command.h>
+ #include <environment.h>
+@@ -164,7 +165,8 @@ static void __print_entry(const char *str)
+ static void print_menu_entry(struct menu *m, struct menu_entry *me,
+ 			     int selected)
+ {
+-	gotoXY(3, me->num + m->display_lines);
++	int x_offset = 3;
++	gotoXY(x_offset, me->num + m->display_lines);
+ 
+ 	if (me->type == MENU_ENTRY_BOX) {
+ 		if (me->box_state)
+@@ -174,13 +176,15 @@ static void print_menu_entry(struct menu *m, struct menu_entry *me,
+ 	} else {
+ 		puts("   ");
+ 	}
++	x_offset += 3;
+ 
+ 	printf(" %2d: ", me->num);
++	x_offset += 4;
+ 	if (selected)
+ 		puts("\e[7m");
+ 
+-	if (m->truncate > 0) {
+-		__print_entry_truncated(me->display, m->truncate);
++	if (m->truncate > x_offset) {
++		__print_entry_truncated(me->display, m->truncate - x_offset);
+ 	} else {
+ 		__print_entry(me->display);
+ 	}
+@@ -278,10 +282,31 @@ int menu_show(struct menu *m)
+ 	int countdown;
+ 	int auto_display_len = 16;
+ 	uint64_t start, second;
++	int min_console_width = 255;
+ 
+ 	if(!m || list_empty(&m->entries))
+ 		return -EINVAL;
+ 
++	// Find the smallest console and truncate to that
++	for_each_console(cdev) {
++		const unsigned char active = CONSOLE_STDOUT;
++		int console_width;
++		if ((cdev->f_active & active) == active) {
++			console_width = console_get_width(cdev);
++			if (console_width > 0 && console_width < min_console_width) {
++				min_console_width = console_width;
++			}
++		}
++	}
++	// TODO(ailurux): Put this behind a config option?
++	// m->auto_truncate?
++	// If not explicitly truncated, auto truncate
++	// based on smallest available console
++	if (m->truncate <= 0) {
++		m->truncate = min_console_width;
++	}
++	
++
+ 	print_menu(m);
+ 
+ 	countdown = m->auto_select;
+diff --git a/include/console.h b/include/console.h
+index 4b2893d5..d70ae632 100644
+--- a/include/console.h
++++ b/include/console.h
+@@ -114,6 +114,8 @@ int console_open(struct console_device *cdev, unsigned activate);
+ int console_close(struct console_device *cdev);
+ int console_set_active(struct console_device *cdev, unsigned active);
+ unsigned console_get_active(struct console_device *cdev);
++unsigned console_get_width(struct console_device *cdev);
++unsigned console_get_height(struct console_device *cdev);
+ int console_set_baudrate(struct console_device *cdev, unsigned baudrate);
+ unsigned console_get_baudrate(struct console_device *cdev);
+ void console_set_stdoutpath(struct console_device *cdev, unsigned baudrate);
+-- 
+2.55.0
+

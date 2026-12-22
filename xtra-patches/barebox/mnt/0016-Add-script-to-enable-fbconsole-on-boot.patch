@@ -1,0 +1,26 @@
+From 579b5068a5f23ce77cefc6d6ffc084f96c8eb700 Mon Sep 17 00:00:00 2001
+From: ailurux <ailuruxx@gmail.com>
+Date: Wed, 21 Jan 2026 16:38:07 +1100
+Subject: [PATCH 16/76] Add script to enable fbconsole on boot
+
+---
+ defaultenv/defaultenv-2-base/init/fbconsole | 6 ++++++
+ 1 file changed, 6 insertions(+)
+ create mode 100644 defaultenv/defaultenv-2-base/init/fbconsole
+
+diff --git a/defaultenv/defaultenv-2-base/init/fbconsole b/defaultenv/defaultenv-2-base/init/fbconsole
+new file mode 100644
+index 00000000..761730ca
+--- /dev/null
++++ b/defaultenv/defaultenv-2-base/init/fbconsole
+@@ -0,0 +1,6 @@
++#!/bin/sh
++
++fb0.enable=1
++msleep 200
++fbconsole0.active=oe
++fbconsole0.rotation=90
+\ No newline at end of file
+-- 
+2.55.0
+

@@ -1,0 +1,30 @@
+From c4d0054c75a949facc78396d3358013894068899 Mon Sep 17 00:00:00 2001
+From: ailurux <ailuruxx@gmail.com>
+Date: Thu, 15 Jan 2026 15:09:23 +1100
+Subject: [PATCH 09/76] WIP: Disable panel bridge before dsi2 bridge
+
+---
+ drivers/video/dw_mipi_dsi2.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/video/dw_mipi_dsi2.c b/drivers/video/dw_mipi_dsi2.c
+index 98d6dace..824443e5 100644
+--- a/drivers/video/dw_mipi_dsi2.c
++++ b/drivers/video/dw_mipi_dsi2.c
+@@ -978,8 +978,12 @@ static int dw_mipi_dsi2_ioctl(struct vpl *vpl, unsigned int port,
+ 			dw_mipi_dsi2_set_data_stream_mode(dsi2);
+ 		break;
+ 	case VPL_DISABLE:
++		// post_atomic_disable has a note that the bridge should have already disabled
++		vpl_bridge_ioctl(dsi2->panel_bridge, cmd, data);
+ 		dw_mipi_dsi2_bridge_post_atomic_disable(dsi2);
+-		break;
++		// Return early here as we've already called 
++		// VPL_DISABLE on the panel bridge
++		return 0;
+ 	case VPL_PREPARE:
+ 		/*
+ 		 * We store this to simplify debugging by allowing:
+-- 
+2.55.0
+

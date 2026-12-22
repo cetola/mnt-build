@@ -1,0 +1,26 @@
+From b0c5669db8eb28dcf1d0ff8b11d3bacbfd072c00 Mon Sep 17 00:00:00 2001
+From: "Lucie L. Hartmann" <lukas@mntre.com>
+Date: Fri, 30 Jan 2026 23:10:38 +0100
+Subject: [PATCH 24/76] remove VOP2 GPLL reparenting in mnt-reform2.dts
+
+---
+ dts/src/arm64/rockchip/rk3588-mnt-reform2.dts | 3 ---
+ 1 file changed, 3 deletions(-)
+
+diff --git a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
+index d7408119..4ac63f92 100644
+--- a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
++++ b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
+@@ -1056,9 +1056,6 @@ &vop_mmu {
+ 
+ &vop {
+ 	status = "okay";
+-	assigned-clocks = <&cru DCLK_VOP2>, <&cru PLL_GPLL>;
+-    assigned-clock-parents = <&cru PLL_GPLL>;
+-    assigned-clock-rates = <0>, <1680000000>;
+ };
+ 
+ &vp0 {
+-- 
+2.55.0
+

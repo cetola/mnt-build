@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 21 Dec 2026 19:23:17 -0800
+Subject: [PATCH] defaultenv: mnt-reform2-rk3588: rotate the console on the
+ Radxa CM5
+
+The rotation, font and logo apply only when the model is the RCORE
+Pocket Reform. The Radxa CM5 Pocket Reform has the same panel, so
+match its model as well.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ .../defaultenv-mnt-reform2-rk3588/init/fbconsole                | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+index 7796b791bc..ca981afd61 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
+@@ -9,7 +9,7 @@ fb0.enable=1
+ fb0.register_simplefb=stdout-path
+ msleep 200
+ 
+-if [ "$global.model" = "MNT Pocket Reform with RCORE RK3588 Module" ]; then
++if [ "$global.model" = "MNT Pocket Reform with RCORE RK3588 Module" -o "$global.model" = "MNT Pocket Reform with Radxa CM5 RK3588S2 Module" ]; then
+ 	fbconsole0.rotation=270
+ 	fbconsole0.font=TER16x32
+ 	splash -x 0 -y 0 /env/logo.png

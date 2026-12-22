@@ -1,0 +1,236 @@
+From 0260b0b7a6a6ed8802ce24ec0e0df912eeeb8d74 Mon Sep 17 00:00:00 2001
+From: ailurux <me@ailurux.au>
+Date: Wed, 25 Feb 2026 14:15:00 +1100
+Subject: [PATCH 39/76] clean up of HDMI drivers
+
+removes unused/commented out code/log statements, changed various logs back to dev_dbg, formatting
+---
+ .../phy/rockchip/phy-rockchip-samsung-hdptx.c | 31 +++++--------------
+ drivers/video/dw-hdmi-qp.c                    | 25 +++------------
+ drivers/video/rockchip/dw_hdmi_qp-rockchip.c  | 26 ++++++++--------
+ rkbin                                         |  1 +
+ 4 files changed, 27 insertions(+), 56 deletions(-)
+ create mode 160000 rkbin
+
+diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+index ee024382..2ff097a2 100644
+--- a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
++++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+@@ -279,7 +279,6 @@ struct rk_hdptx_phy_cfg {
+ 	unsigned int phy_ids[MAX_HDPTX_PHY_NUM];
+ };
+ 
+-
+ struct rk_hdptx_phy {
+ 	struct device *dev;
+ 	struct regmap *regmap;
+@@ -607,8 +606,6 @@ static int rk_hdptx_post_enable_lane(struct rk_hdptx_phy *hdptx)
+ {
+ 	u32 val;
+ 	int ret;
+-  
+-	dev_info(hdptx->dev, "rk_hdptx_post_enable_lane...\n");
+ 
+ 	reset_control_deassert(hdptx->rsts[RST_LANE].rstc);
+ 
+@@ -625,7 +622,7 @@ static int rk_hdptx_post_enable_lane(struct rk_hdptx_phy *hdptx)
+ 		return ret;
+ 	}
+ 
+-	dev_info(hdptx->dev, "PHY lane locked\n");
++	dev_dbg(hdptx->dev, "PHY lane locked\n");
+ 
+ 	return 0;
+ }
+@@ -634,8 +631,6 @@ static int rk_hdptx_post_enable_pll(struct rk_hdptx_phy *hdptx)
+ {
+ 	u32 val;
+ 	int ret;
+-  
+-	dev_info(hdptx->dev, "rk_hdptx_post_enable_pll...\n");
+ 
+ 	val = (HDPTX_I_BIAS_EN | HDPTX_I_BGR_EN) << 16 |
+ 	       HDPTX_I_BIAS_EN | HDPTX_I_BGR_EN;
+@@ -658,7 +653,7 @@ static int rk_hdptx_post_enable_pll(struct rk_hdptx_phy *hdptx)
+ 		return ret;
+ 	}
+ 
+-	dev_info(hdptx->dev, "PHY clk ready\n");
++	dev_dbg(hdptx->dev, "PHY clk ready\n");
+ 
+ 	return 0;
+ }
+@@ -776,7 +771,7 @@ static int rk_hdptx_ropll_tmds_cmn_config(struct rk_hdptx_phy *hdptx,
+ 			cfg = &ropll_tmds_cfg[i];
+ 			break;
+ 		}
+-  printk("%s: RATE: %d\n", __func__, rate);
++
+ 	if (!cfg) {
+ 		if (rk_hdptx_phy_clk_pll_calc(rate, &rc)) {
+ 			cfg = &rc;
+@@ -786,7 +781,7 @@ static int rk_hdptx_ropll_tmds_cmn_config(struct rk_hdptx_phy *hdptx,
+ 		}
+ 	}
+ 
+-	dev_info(hdptx->dev, "mdiv=%u, sdiv=%u, sdm_en=%u, k_sign=%u, k=%u, lc=%u\n",
++	dev_dbg(hdptx->dev, "mdiv=%u, sdiv=%u, sdm_en=%u, k_sign=%u, k=%u, lc=%u\n",
+ 		cfg->pms_mdiv, cfg->pms_sdiv + 1, cfg->sdm_en,
+ 		cfg->sdm_num_sign, cfg->sdm_num, cfg->sdm_deno);
+ 
+@@ -940,10 +935,7 @@ static int rk_hdptx_phy_power_on(struct phy *phy)
+ 	 */
+ 	unsigned int rate = bus_width & 0xfffffff;
+ 
+-//   // FIXME fallback
+-//   if (rate == 0) rate = 1485000;
+-
+-	dev_err(hdptx->dev, "%s bus_width=%x rate=%u\n",
++	dev_dbg(hdptx->dev, "%s bus_width=%x rate=%u\n",
+ 		__func__, bus_width, rate);
+ 
+ 	ret = rk_hdptx_phy_consumer_get(hdptx, rate);
+@@ -1002,7 +994,6 @@ static unsigned long rk_hdptx_phy_clk_recalc_rate(struct clk_hw *hw,
+ static long rk_hdptx_phy_clk_round_rate(struct clk_hw *hw, unsigned long rate,
+ 					unsigned long *parent_rate)
+ {
+-	pr_err("%s called with rate %lu\n", __func__, rate);
+ 	u32 bit_rate = rate / 100;
+ 	int i;
+ 
+@@ -1023,11 +1014,8 @@ static long rk_hdptx_phy_clk_round_rate(struct clk_hw *hw, unsigned long rate,
+ static int rk_hdptx_phy_clk_set_rate(struct clk_hw *hw, unsigned long rate,
+ 				     unsigned long parent_rate)
+ {
+-	pr_err("%s called with rate %lu\n", __func__, rate);
+ 	struct rk_hdptx_phy *hdptx = to_rk_hdptx_phy(hw);
+ 
+-	dev_err(hdptx->dev, "clk_set_rate rate=%lu\n", rate);
+-
+ 	return rk_hdptx_ropll_tmds_cmn_config(hdptx, rate / 100);
+ }
+ 
+@@ -1077,7 +1065,6 @@ static int rk_hdptx_phy_probe(struct device *dev)
+ 	struct resource *iores;
+ 	struct resource *res;
+ 
+-
+ 	void __iomem *regs;
+ 	int ret, id;
+ 
+@@ -1172,8 +1159,6 @@ static const struct rk_hdptx_phy_cfg rk3588_hdptx_phy_cfgs = {
+ 	},
+ };
+ 
+-
+-
+ static const struct of_device_id rk_hdptx_phy_of_match[] = {
+ 	{
+ 		.compatible = "rockchip,rk3588-hdptx-phy",
+@@ -1183,9 +1168,9 @@ static const struct of_device_id rk_hdptx_phy_of_match[] = {
+ };
+ 
+ static struct driver rockchip_usb2phy_driver = {
+-        .probe          = rk_hdptx_phy_probe,
+-        .name   = "rockchip-hdptx-phy",
+-        .of_compatible = rk_hdptx_phy_of_match,
++	.probe = rk_hdptx_phy_probe,
++	.name = "rockchip-hdptx-phy",
++	.of_compatible = rk_hdptx_phy_of_match,
+ };
+ coredevice_platform_driver(rockchip_usb2phy_driver);
+ 
+diff --git a/drivers/video/dw-hdmi-qp.c b/drivers/video/dw-hdmi-qp.c
+index dee0636c..74857d79 100644
+--- a/drivers/video/dw-hdmi-qp.c
++++ b/drivers/video/dw-hdmi-qp.c
+@@ -332,19 +332,6 @@ static void dw_hdmi_qp_init_hw(struct dw_hdmi_qp *hdmi)
+ 		hdmi->phy.ops->setup_hpd(hdmi, hdmi->phy.data);
+ }
+ 
+-static const struct drm_display_mode fallback_1920x1080_50hz = {
+-	.clock = 148500,
+-	.hdisplay = 1920,
+-	.hsync_start = 2008,
+-	.hsync_end = 2052,
+-	.htotal = 2200,
+-	.vdisplay = 1080,
+-	.vsync_start = 1084,
+-	.vsync_end = 1089,
+-	.vtotal = 1125,
+-	.flags = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC,
+-};
+-
+ static int dw_hdmi_qp_get_modes(struct dw_hdmi_qp *hdmi, struct display_timings *timings)
+ {
+ 	struct fb_videomode *modes;
+@@ -352,15 +339,13 @@ static int dw_hdmi_qp_get_modes(struct dw_hdmi_qp *hdmi, struct display_timings
+ 	int i, j = 0;
+ 	unsigned int native_mode = 0;
+ 
+-  dev_err(hdmi->dev, "DEBUG dw_hdmi_qp_get_modes\n");
+-
+-  timings->edid = edid_read_i2c(&hdmi->i2c->adap);
+-  if (!timings->edid)
++	timings->edid = edid_read_i2c(&hdmi->i2c->adap);
++	if (!timings->edid)
+ 		return -EINVAL;
+ 
+-  ret = edid_to_display_timings(timings, timings->edid);
+-  if (ret)
+-    return ret;
++	ret = edid_to_display_timings(timings, timings->edid);
++	if (ret)
++	return ret;
+ 
+ 	modes = xzalloc(sizeof(*modes) * timings->num_modes);
+ 
+diff --git a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
+index f212c89c..fa6397b5 100644
+--- a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
++++ b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
+@@ -255,21 +255,21 @@ static int dw_hdmi_qp_rockchip_probe(struct device *dev)
+ 			    RK3588_SET_HPD_PATH_MASK);
+ 	regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON7, val);
+ 
+-  if (hdmi->port_id) {
+-    val = HIWORD_UPDATE(RK3588_HDMI0_GRANT_SEL,
+-                        RK3588_HDMI0_GRANT_SEL);
+-    regmap_write(hdmi->vo_regmap, RK3588_GRF_VO1_CON9, val);
++	if (hdmi->port_id) {
++		val = HIWORD_UPDATE(RK3588_HDMI0_GRANT_SEL,
++							RK3588_HDMI0_GRANT_SEL);
++		regmap_write(hdmi->vo_regmap, RK3588_GRF_VO1_CON9, val);
+ 
+-    val = HIWORD_UPDATE(RK3588_HDMI0_HPD_INT_MSK, RK3588_HDMI0_HPD_INT_MSK);
+-    regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON2, val);
+-  } else {
+-    val = HIWORD_UPDATE(RK3588_HDMI1_GRANT_SEL,
+-                        RK3588_HDMI1_GRANT_SEL);
+-    regmap_write(hdmi->vo_regmap, RK3588_GRF_VO1_CON9, val);
++		val = HIWORD_UPDATE(RK3588_HDMI0_HPD_INT_MSK, RK3588_HDMI0_HPD_INT_MSK);
++		regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON2, val);
++	} else {
++		val = HIWORD_UPDATE(RK3588_HDMI1_GRANT_SEL,
++							RK3588_HDMI1_GRANT_SEL);
++		regmap_write(hdmi->vo_regmap, RK3588_GRF_VO1_CON9, val);
+ 
+-    val = HIWORD_UPDATE(RK3588_HDMI1_HPD_INT_MSK, RK3588_HDMI1_HPD_INT_MSK);
+-    regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON2, val);
+-  }
++		val = HIWORD_UPDATE(RK3588_HDMI1_HPD_INT_MSK, RK3588_HDMI1_HPD_INT_MSK);
++		regmap_write(hdmi->regmap, RK3588_GRF_SOC_CON2, val);
++	}
+   
+ 	hdmi->hdmi = dw_hdmi_qp_bind(dev, &plat_data);
+ 	if (IS_ERR(hdmi->hdmi)) {
+diff --git a/rkbin b/rkbin
+new file mode 160000
+index 00000000..74213af1
+--- /dev/null
++++ b/rkbin
+@@ -0,0 +1 @@
++Subproject commit 74213af1e952c4683d2e35952507133b61394862
+-- 
+2.55.0
+

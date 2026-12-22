@@ -1,0 +1,36 @@
+From c24375aaf9e9cc6b77fbc53b765c8398d4182a51 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
+ <sigrid@ftrv.se>
+Date: Sun, 13 Dec 2026 21:38:02 +0100
+Subject: [PATCH 73/76] arm64: dts: mnt-reform2-dsi: configure spll the same
+ way as on pocket reform
+
+---
+ arch/arm/dts/rk3588-mnt-reform2-dsi.dts | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
+index 84e92d94..f14431d2 100644
+--- a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
++++ b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
+@@ -1134,3 +1134,17 @@ vp_out_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
+ 		remote-endpoint = <&dsi1_in_vp>;
+ 	};
+ };
++
++// Used to set the rate of scmi_spll, the rest should match rk5388.dtsi
++&scmi_clk {
++	assigned-clocks =
++		<&scmi_clk SCMI_CLK_CPUL>,
++		<&scmi_clk SCMI_CLK_CPUB01>,
++		<&scmi_clk SCMI_CLK_CPUB23>,
++		<&scmi_clk SCMI_SPLL>;
++	assigned-clock-rates =
++		<1200000000>,
++		<1200000000>,
++		<1200000000>,
++		<702000000>;
++};
+-- 
+2.55.0
+
