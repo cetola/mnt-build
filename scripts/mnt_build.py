@@ -32,7 +32,7 @@ import install
 from reform_tools import ensure_reform_tools
 from uboot import UBootManager, print_sysimage_table
 
-__version__ = "2.3.5"
+__version__ = "2.3.6"
 
 
 def run_install(print_removal: bool, version: str, build_dir: Optional[Path],
