@@ -17,8 +17,6 @@ The `uboot` and `barebox` commands are meant for helping you muck with the bootl
 
 Barebox is built from an upstream release, pinned as `BAREBOX_DEFAULT_TAG` in `scripts/sysimage-config.sh`. `scripts/barebox-apply.sh` applies MNT's patches from `xtra-patches/barebox/mnt/`, then ours from `xtra-patches/barebox/local/`. The defconfig and the firmware blobs come from `configs/barebox/`. The three commands above need the checkout that `--dry-run` creates.
 
-If the build stops because `origin` points at `mnt-reform-barebox`, your `barebox/` checkout is from an older mnt-build. Save any work in it, then move it away.
-
 The differences worth knowing:
 
 - **Sysimage support.** Barebox is only available for the RK3588 and RK3588S sysimages (`reform-next-system-rk3588`, `pocket-reform-system-rk3588`, `pocket-reform-system-rk3588s`). Images for `pocket-reform-system-rk3588s` are only set up for barebox, since there is no U-Boot config for the Radxa CM5 here.
@@ -44,13 +42,9 @@ It creates or deletes one file, `boot-from-nvme`, on the first partition of the 
 
 The kernel must be on the first NVMe partition. That can be a boot partition, or a root filesystem with a `/boot` folder. For the second kind use `loader/entries/*.conf` at the top of the filesystem, with paths that start with `/boot`. barebox stays on the SD card, so leave the card in.
 
-A barebox built before this switch existed ignores the file.
-
-Our images find their partitions by the labels `ROOT` and `BOOT`. If you write an image to NVMe as well, both disks have the same labels. Give the NVMe partitions other labels, and use those in its `extlinux.conf` and `/etc/fstab`.
+The images find their partitions by the labels `ROOT` and `BOOT`. If you write an image to NVMe as well, both disks have the same labels. Give the NVMe partitions other labels, and use those in its `extlinux.conf` and `/etc/fstab`.
 
 To boot the SD card once, press the spacebar to stop barebox and run `boot mmc1.0`. For NVMe, run `boot nvme0n1.0`.
-
-U-Boot ignores the switch file.
 
 ## FSBL
 

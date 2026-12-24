@@ -39,8 +39,6 @@ It unmounts the image, detaches its loop devices, deletes unfinished images and 
 | Radxa CM5 (RK3588S) | `pocket-reform-system-rk3588s` |
 | BPI-CM6 (K1) | `pocket-reform-system-spacemitk1` |
 
-**Radxa CM5 and a blank screen.** On one Pocket Reform, controller firmware 20260819 never answered the CM5 over SPI. Linux logged `mnt_sc spi5.0: cmd failed after 10 retries!` and the screen stayed blank. Flashing the controller from the [`sysctl-fw/i2c-bus-recovery`](https://source.mnt.re/stephano/pocket-reform/-/tree/sysctl-fw/i2c-bus-recovery) branch fixed it. We don't know which change did it.
-
 The SoMs can go in other MNT laptops too. The build needs a sysimage for each pairing. [Request](https://github.com/cetola/mnt-build/issues/new?template=image-request.yml) the one you need.
 
 ## Distros
@@ -66,16 +64,7 @@ Arch Linux is the test distro. Alpine, Tumbleweed and Void have only booted in a
 
 Each distro is a directory under `scripts/distros/` with two files. `void` is the shortest one to copy.
 
-`distro.sh` runs on the host. It sets the `DISTRO_*` variables and defines these functions:
-
-| Function | Needed | What it does |
-| --- | --- | --- |
-| `distro_prepare_rootfs` | yes | Configures the unpacked rootfs before the chroot |
-| `distro_remove_stock_kernel` | no | Removes a kernel package that came with the rootfs, before ours is installed |
-| `distro_install_kernel_files` | no | Installs the kernel from `--kernel-tarball` |
-| `distro_find_extlinux_example` | yes | Prints the path of `extlinux.conf.example`, or nothing if there is none |
-
-Source `scripts/distros/kernel-tarball.sh` to get the last two. Define `distro_remove_stock_kernel` if the rootfs has a package that owns `/boot/Image`. Removing that package later would delete our kernel.
+`distro.sh` runs on the host. It sets the `DISTRO_*` variables and defines several functions. You can see the currently supported distros for examples.
 
 `install.sh` runs in the chroot. When it ends:
 
