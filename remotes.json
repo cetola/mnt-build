@@ -44,6 +44,10 @@
       }
     ]
   },
+  "netbsd": {
+    "url": "https://git.sr.ht/~ft/netbsd_src",
+    "branch": "mnt-reform-rk3588"
+  },
   "reform-tools": {
     "url": "https://source.mnt.re/reform/reform-tools.git"
   },

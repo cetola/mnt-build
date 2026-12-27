@@ -18,6 +18,8 @@ scripts/riscv-libs-staging/
 /uboot/
 /barebox/
 barebox*.log
+/netbsd/
+netbsd-build-*.log
 /dtbs/
 /module-out/
 /mnt-linux/

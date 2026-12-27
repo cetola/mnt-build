@@ -26,7 +26,7 @@ _mnt_build() {
   if (( CURRENT == 2 )); then
     _arguments -s \
       $global_opts \
-      '1:subcommand:(build module setup clean dev-kernel install uboot barebox)'
+      '1:subcommand:(build module setup clean dev-kernel install uboot barebox netbsd)'
     return
   fi
 
@@ -127,8 +127,17 @@ _mnt_build() {
         '--kernel-loc=[with boot-setup, the disk barebox tries first]:disk:(sd nvme)' \
         '2::action:(add-remotes fetch status boot-setup)'
       ;;
+    netbsd)
+      _arguments -s \
+        '--help[show netbsd help]' \
+        '--sysimage[target sysimage]:sysimage:('"${sysimages[*]}"')' \
+        '(-j --jobs)'{-j,--jobs}'[number of parallel jobs]:jobs:' \
+        '--dry-run[get the source and apply patches, do not build]' \
+        '--skip-git-ops[build netbsd/src as it is]' \
+        '2::action:(build fetch)'
+      ;;
     *)
-      _message 'subcommand' 'build module setup clean dev-kernel install uboot barebox'
+      _message 'subcommand' 'build module setup clean dev-kernel install uboot barebox netbsd'
       ;;
   esac
 }

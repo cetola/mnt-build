@@ -29,6 +29,7 @@ from logging_setup import Colors, log_phase, setup_logging
 from barebox import BareboxManager, print_barebox_table
 from boot_setup import boot_setup
 import install
+from netbsd import NetBSDManager
 from reform_tools import ensure_reform_tools
 from uboot import UBootManager, print_sysimage_table
 
@@ -855,6 +856,37 @@ def build_parser() -> argparse.ArgumentParser:
         help='Remove the barebox checkout entirely (barebox/<project>/)'
     )
 
+    netbsd_parser = subparsers.add_parser(
+        'netbsd', help='Build a NetBSD image with barebox (experimental, RK3588 only)')
+    netbsd_parser.add_argument(
+        'action',
+        choices=['build', 'fetch'],
+        help='build: build barebox and NetBSD and put both in one SD card image. '
+             'Clones the source on the first run. '
+             'fetch: move the checkout to the newest commit of the branch set in '
+             'remotes.json, or clone it.'
+    )
+    netbsd_parser.add_argument(
+        '--sysimage',
+        metavar='name',
+        help='Target sysimage (required for build). It must have barebox support.'
+    )
+    netbsd_parser.add_argument(
+        '-j', '--jobs',
+        type=int,
+        help='Number of parallel jobs (default: number of CPUs)'
+    )
+    netbsd_parser.add_argument(
+        '--dry-run',
+        action='store_true',
+        help='With build, get the source and apply xtra-patches/netbsd, then stop'
+    )
+    netbsd_parser.add_argument(
+        '--skip-git-ops',
+        action='store_true',
+        help='With build, use netbsd/src exactly as it is, for testing your own changes'
+    )
+
     parser.add_argument(
         '--version',
         action='version',
@@ -941,6 +973,15 @@ def main(argv: Optional[list[str]] = None) -> int:
             ('menuconfig', barebox.menuconfig),
             ('clean', barebox.clean),
         ], barebox.build, "e.g. add-remotes, fetch, --list sysimage or --sysimage <name> --dry-run")
+
+    if args.command == 'netbsd':
+        netbsd = NetBSDManager(Path(__file__).parent.parent)
+        if args.action == 'fetch':
+            return report_errors(netbsd.fetch)
+        if not args.sysimage:
+            parser.error("mnt-build netbsd build requires --sysimage <name>")
+        return report_errors(netbsd.build, args.sysimage, args.jobs, args.dry_run,
+                             args.skip_git_ops)
 
     parser.error(f"Unknown command: {args.command}")
     return 2

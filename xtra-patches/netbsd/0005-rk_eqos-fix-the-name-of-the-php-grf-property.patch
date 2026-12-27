@@ -1,0 +1,31 @@
+From f4a9c0bb39cbf972a4d188ba72fbf9378cb3da4d Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sat, 26 Dec 2026 22:44:33 -0800
+Subject: [PATCH 5/5] rk_eqos: fix the name of the php-grf property
+
+The device tree binding calls it rockchip,php-grf.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/arch/arm/rockchip/rk_eqos.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/sys/arch/arm/rockchip/rk_eqos.c b/sys/arch/arm/rockchip/rk_eqos.c
+index 036f44281..6ab5ba0d9 100644
+--- a/sys/arch/arm/rockchip/rk_eqos.c
++++ b/sys/arch/arm/rockchip/rk_eqos.c
+@@ -318,9 +318,9 @@ rk_eqos_attach(device_t parent, device_t self, void *aux)
+ 		aprint_error(": couldn't get grf syscon\n");
+ 		return;
+ 	}
+-	rk_sc->sc_php_grf = fdtbus_syscon_acquire(phandle, "rockchip,php_grf");
++	rk_sc->sc_php_grf = fdtbus_syscon_acquire(phandle, "rockchip,php-grf");
+ 	if (rk_sc->sc_php_grf == NULL) {
+-		aprint_error(": couldn't get php_grf syscon\n");
++		aprint_error(": couldn't get php-grf syscon\n");
+ 		return;
+ 	}
+ 
+-- 
+2.43.0
+

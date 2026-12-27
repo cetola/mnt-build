@@ -1,0 +1,29 @@
+From 788309bd379458a7c6ab6d288d7e80b08a6add34 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sat, 26 Dec 2026 20:26:29 -0800
+Subject: [PATCH] net80211: add a missing break after the VHT operation element
+
+The VHT operation element fell through to the RSNXE case and was also
+saved as the RSN extension element. The build stops on it with
+-Werror=implicit-fallthrough.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/net80211/ieee80211_input.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/sys/net80211/ieee80211_input.c b/sys/net80211/ieee80211_input.c
+index 14a87a771..75cc23df3 100644
+--- a/sys/net80211/ieee80211_input.c
++++ b/sys/net80211/ieee80211_input.c
+@@ -2190,6 +2190,7 @@ ieee80211_recv_mgmt_beacon(struct ieee80211com *ic, struct mbuf *m0,
+ 		case IEEE80211_ELEMID_VHTOP:
+ 			IEEE80211_VERIFY_LENGTH(frm[1], 5);
+ 			scan.sp_vhtop = frm;
++			break;
+ 		case IEEE80211_ELEMID_RSNXE:
+ 			/* no length check needed */
+ 			scan.sp_rsnxe = frm;
+-- 
+2.43.0
+

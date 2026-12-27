@@ -9,14 +9,14 @@ _mnt_build_complete() {
   }
 
   local global_opts="--help --version"
-  local subcommands="build module setup clean dev-kernel install uboot barebox"
+  local subcommands="build module setup clean dev-kernel install uboot barebox netbsd"
   local sysimages="pocket-reform-system-a311d reform-system-a311d reform-next-system-rk3588 pocket-reform-system-rk3588 reform-system-rk3588 pocket-reform-system-imx8mp reform-system-imx8mp pocket-reform-system-rk3588s pocket-reform-system-spacemitk1"
 
   local subcmd=""
   local i
   for ((i=1; i<${#words[@]}; i++)); do
     case "${words[i]}" in
-      build|module|setup|clean|dev-kernel|install|uboot|barebox)
+      build|module|setup|clean|dev-kernel|install|uboot|barebox|netbsd)
         subcmd="${words[i]}"
         break
         ;;
@@ -138,6 +138,19 @@ _mnt_build_complete() {
           ;;
       esac
       mapfile -t COMPREPLY < <(compgen -W "$barebox_opts" -- "$cur")
+      ;;
+    netbsd)
+      local netbsd_opts="build fetch --help --sysimage -j --jobs --dry-run --skip-git-ops"
+      case "$prev" in
+        --sysimage)
+          mapfile -t COMPREPLY < <(compgen -W "$sysimages" -- "$cur")
+          return 0
+          ;;
+        -j|--jobs)
+          return 0
+          ;;
+      esac
+      mapfile -t COMPREPLY < <(compgen -W "$netbsd_opts" -- "$cur")
       ;;
   esac
 

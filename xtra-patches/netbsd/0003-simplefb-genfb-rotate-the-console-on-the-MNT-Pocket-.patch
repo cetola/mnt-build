@@ -1,0 +1,235 @@
+From 23f2e540a22f6942aec5ad860c1cb2735706e969 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sat, 26 Dec 2026 22:44:33 -0800
+Subject: [PATCH 3/5] simplefb, genfb: rotate the console on the MNT Pocket
+ Reform
+
+The Pocket Reform has a portrait panel that is mounted sideways, so the
+console text was on its side. Use the rotated rasops there, in the early
+console too.
+
+Also use the wide font. The small one was picked because the panel is
+only 1200 pixels wide before the rotation.
+
+The rotated rasops do not update a shadow framebuffer, and loaded fonts
+are not rotated, so turn both off.
+
+barebox and efiboot can both add a node for the same framebuffer. Attach
+only the first one. The second one hit an assertion in wsdisplay.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/arch/arm/fdt/arm_simplefb.c | 22 ++++++++++++++++++++--
+ sys/dev/fdt/fdt_console.c       | 15 +++++++++++++++
+ sys/dev/fdt/fdt_console.h       |  1 +
+ sys/dev/fdt/files.fdt           |  2 +-
+ sys/dev/fdt/simplefb.c          | 13 +++++++++++++
+ sys/dev/wsfb/genfb.c            | 20 ++++++++++++++++++--
+ 6 files changed, 68 insertions(+), 5 deletions(-)
+
+diff --git a/sys/arch/arm/fdt/arm_simplefb.c b/sys/arch/arm/fdt/arm_simplefb.c
+index d5acc6967..12ce7751b 100644
+--- a/sys/arch/arm/fdt/arm_simplefb.c
++++ b/sys/arch/arm/fdt/arm_simplefb.c
+@@ -31,6 +31,7 @@
+ 
+ #include "pci.h"
+ #include "opt_pci.h"
++#include "opt_rasops.h"
+ #include "opt_vcons.h"
+ 
+ #include <sys/cdefs.h>
+@@ -42,6 +43,7 @@ __KERNEL_RCSID(0, "$NetBSD: arm_simplefb.c,v 1.14 2026/04/26 13:14:07 tsutsui Ex
+ #include <sys/device.h>
+ 
+ #include <dev/fdt/fdtvar.h>
++#include <dev/fdt/fdt_console.h>
+ #include <arm/fdt/arm_fdtvar.h>
+ 
+ #include <dev/wscons/wsconsio.h>
+@@ -145,10 +147,26 @@ arm_simplefb_init_screen(void *cookie, struct vcons_screen *scr,
+ 		ri->ri_bpos =  0;
+ 	}
+ 
+-	scr->scr_flags |= VCONS_LOADFONT;
++	int wantcols = ri->ri_width / 8;
++	switch (fdtbus_get_panel_rotation()) {
++	case 90:
++		ri->ri_flg |= RI_ROTATE_CW;
++		break;
++	case 270:
++		ri->ri_flg |= RI_ROTATE_CCW;
++		break;
++	default:
++		scr->scr_flags |= VCONS_LOADFONT;
++		break;
++	}
++	if ((ri->ri_flg & RI_ROTATE_MASK) != 0 &&
++	    ri->ri_height >= RASOPS_DEFAULT_WIDTH * 16) {
++		ri->ri_flg |= RI_PREFER_WIDEFONT;
++		wantcols = ri->ri_width / 16;
++	}
+ 	scr->scr_flags |= VCONS_DONT_READ;
+ 
+-	rasops_init(ri, ri->ri_height / 8, ri->ri_width / 8);
++	rasops_init(ri, ri->ri_height / 8, wantcols);
+ 	ri->ri_caps = WSSCREEN_WSCOLORS | WSSCREEN_HILIT | WSSCREEN_UNDERLINE;
+ 	rasops_reconfig(ri, sc->sc_height / ri->ri_font->fontheight,
+ 	    sc->sc_width / ri->ri_font->fontwidth);
+diff --git a/sys/dev/fdt/fdt_console.c b/sys/dev/fdt/fdt_console.c
+index 933f0aeb0..299fffcd9 100644
+--- a/sys/dev/fdt/fdt_console.c
++++ b/sys/dev/fdt/fdt_console.c
+@@ -171,3 +171,18 @@ fdtbus_get_stdout_flags(void)
+ 
+ 	return flags;
+ }
++
++static const struct device_compatible_entry panel_rotation_data[] = {
++	{ .compat = "mntre,pocket-reform-rcore",	.value = 270 },
++	{ .compat = "mntre,pocket-reform-radxa-cm5",	.value = 270 },
++	DEVICE_COMPAT_EOL
++};
++
++u_int
++fdtbus_get_panel_rotation(void)
++{
++	const struct device_compatible_entry *dce =
++	    of_compatible_lookup(OF_finddevice("/"), panel_rotation_data);
++
++	return dce == NULL ? 0 : dce->value;
++}
+diff --git a/sys/dev/fdt/fdt_console.h b/sys/dev/fdt/fdt_console.h
+index a605ce4aa..9dabf02b2 100644
+--- a/sys/dev/fdt/fdt_console.h
++++ b/sys/dev/fdt/fdt_console.h
+@@ -56,5 +56,6 @@ const char *	fdtbus_get_stdout_path(void);
+ int		fdtbus_get_stdout_phandle(void);
+ int		fdtbus_get_stdout_speed(void);
+ tcflag_t	fdtbus_get_stdout_flags(void);
++u_int		fdtbus_get_panel_rotation(void);
+ 
+ #endif /* _DEV_FDT_FDT_CONSOLE_H_ */
+diff --git a/sys/dev/fdt/files.fdt b/sys/dev/fdt/files.fdt
+index b9c682745..4558cfae7 100644
+--- a/sys/dev/fdt/files.fdt
++++ b/sys/dev/fdt/files.fdt
+@@ -182,7 +182,7 @@ attach	spdiftx at fdt
+ file	dev/fdt/spdif_tx.c			spdiftx
+ 
+ # Display controller
+-attach	genfb at fdt with simplefb
++attach	genfb at fdt with simplefb: rasops_rotation
+ file	dev/fdt/simplefb.c			simplefb
+ 
+ # NS 8250 compatible UART
+diff --git a/sys/dev/fdt/simplefb.c b/sys/dev/fdt/simplefb.c
+index 4d0c22ab1..04a8cb627 100644
+--- a/sys/dev/fdt/simplefb.c
++++ b/sys/dev/fdt/simplefb.c
+@@ -57,6 +57,8 @@ struct simplefb_softc {
+ 
+ static int simplefb_console_phandle = -1;
+ 
++static bus_addr_t simplefb_attached_addr;
++
+ static bool
+ simplefb_shutdown(device_t self, int flags)
+ {
+@@ -185,6 +187,12 @@ simplefb_attach_genfb(struct simplefb_softc *sc)
+ 		addr = (bus_addr_t)sfb_addr;
+ 	}
+ 
++	if (simplefb_attached_addr == addr) {
++		aprint_naive("\n");
++		aprint_normal(": already attached\n");
++		return ENXIO;
++	}
++
+ 	if (bus_space_map(sc->sc_bst, addr, size,
+ 	    BUS_SPACE_MAP_LINEAR | BUS_SPACE_MAP_PREFETCHABLE,
+ 	    &sc->sc_bsh) != 0) {
+@@ -193,6 +201,7 @@ simplefb_attach_genfb(struct simplefb_softc *sc)
+ 	}
+ 
+ 	sc->sc_paddr = addr;
++	simplefb_attached_addr = addr;
+ 
+ 	prop_dictionary_set_uint32(dict, "width", width);
+ 	prop_dictionary_set_uint32(dict, "height", height);
+@@ -202,6 +211,10 @@ simplefb_attach_genfb(struct simplefb_softc *sc)
+ 	prop_dictionary_set_uint64(dict, "virtual_address",
+ 	    (uintptr_t)bus_space_vaddr(sc->sc_bst, sc->sc_bsh));
+ 
++	const u_int rotation = fdtbus_get_panel_rotation();
++	if (rotation != 0)
++		prop_dictionary_set_uint32(dict, "rotation", rotation);
++
+ 	genfb_init(&sc->sc_gen);
+ 
+ 	if (sc->sc_gen.sc_width == 0 || sc->sc_gen.sc_fbsize == 0) {
+diff --git a/sys/dev/wsfb/genfb.c b/sys/dev/wsfb/genfb.c
+index b86992ced..65995739b 100644
+--- a/sys/dev/wsfb/genfb.c
++++ b/sys/dev/wsfb/genfb.c
+@@ -77,6 +77,7 @@ __KERNEL_RCSID(0, "$NetBSD: genfb.c,v 1.96 2026/12/19 20:34:02 jmcneill Exp $");
+ #define GENFB_CHAR_MAX_COLS 240
+ 
+ struct genfb_private {
++	int sc_rotation;
+ 	struct genfb_ops sc_ops;
+ 	struct vcons_screen sc_console_screen;
+ 	struct wsscreen_descr sc_defaultscreen_descr;
+@@ -174,6 +175,7 @@ genfb_init(struct genfb_softc *sc)
+ 	prop_dictionary_t dict;
+ 	uint64_t cmap_cb, pmf_cb, mode_cb, bl_cb, br_cb, devcmap, fbaddr;
+ 	uint64_t fboffset;
++	uint32_t rotation;
+ 	bool console;
+ 
+ 	scp = sc->sc_private = kmem_zalloc(sizeof(*sc->sc_private), KM_SLEEP);
+@@ -218,6 +220,15 @@ genfb_init(struct genfb_softc *sc)
+ 		scp->sc_enable_shadowfb = false;
+ #endif
+ 
++	if (prop_dictionary_get_uint32(dict, "rotation", &rotation)) {
++		if (rotation == 90)
++			scp->sc_rotation = RI_ROTATE_CW;
++		else if (rotation == 270)
++			scp->sc_rotation = RI_ROTATE_CCW;
++	}
++	if (scp->sc_rotation != 0)
++		scp->sc_enable_shadowfb = false;
++
+ 	if (!prop_dictionary_get_uint32(dict, "linebytes", &sc->sc_stride))
+ 		sc->sc_stride = (sc->sc_width * sc->sc_depth) >> 3;
+ 
+@@ -668,11 +679,12 @@ genfb_init_screen(void *cookie, struct vcons_screen *scr,
+ 	ri->ri_width = sc->sc_width;
+ 	ri->ri_height = sc->sc_height;
+ 	ri->ri_stride = sc->sc_stride;
+-	ri->ri_flg = RI_CENTER;
++	ri->ri_flg = RI_CENTER | scp->sc_rotation;
+ 	if (scp->sc_want_clear)
+ 		ri->ri_flg |= RI_FULLCLEAR;
+ 
+-	scr->scr_flags |= VCONS_LOADFONT;
++	if (scp->sc_rotation == 0)
++		scr->scr_flags |= VCONS_LOADFONT;
+ 
+ 	if (scp->sc_shadowfb != NULL) {
+ 		ri->ri_hwbits = (char *)sc->sc_fbaddr;
+@@ -798,6 +810,10 @@ genfb_calc_hsize(struct genfb_softc *sc)
+ static int
+ genfb_calc_cols(struct genfb_softc *sc, struct rasops_info *ri)
+ {
++	if ((ri->ri_flg & RI_ROTATE_MASK) != 0 &&
++	    ri->ri_height >= RASOPS_DEFAULT_WIDTH * 16)
++		ri->ri_flg |= RI_PREFER_WIDEFONT;
++
+ 	if (ri->ri_width >= RASOPS_DEFAULT_WIDTH * 16) {
+ 		const int hsize = genfb_calc_hsize(sc);
+ 		if (hsize != 0) {
+-- 
+2.43.0
+

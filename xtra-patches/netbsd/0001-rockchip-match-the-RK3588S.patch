@@ -1,0 +1,29 @@
+From f5bec7f34e57789f0e0acfe9d2737b4147e0086d Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sat, 26 Dec 2026 20:00:04 -0800
+Subject: [PATCH] rockchip: match the RK3588S
+
+The RK3588S is an RK3588 with fewer pins. Its device trees list only
+"rockchip,rk3588s", so such boards fell back to the generic Arm platform,
+which has no UART clock rate for the serial console.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/arch/arm/rockchip/rk_platform.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/sys/arch/arm/rockchip/rk_platform.c b/sys/arch/arm/rockchip/rk_platform.c
+index 7d3ba0a13dc..23136a139da 100644
+--- a/sys/arch/arm/rockchip/rk_platform.c
++++ b/sys/arch/arm/rockchip/rk_platform.c
+@@ -362,6 +362,7 @@ static const struct fdt_platform rk3588_platform = {
+ };
+ 
+ FDT_PLATFORM(rk3588, "rockchip,rk3588", &rk3588_platform);
++FDT_PLATFORM(rk3588s, "rockchip,rk3588s", &rk3588_platform);
+ 
+ #endif /* SOC_RK3588 */
+ 
+-- 
+2.43.0
+

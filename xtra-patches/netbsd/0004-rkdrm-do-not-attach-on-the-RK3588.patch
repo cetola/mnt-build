@@ -1,0 +1,45 @@
+From 48f861c4eb547ada301e36929baf4b9bb8305018 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sat, 26 Dec 2026 22:44:33 -0800
+Subject: [PATCH 4/5] rkdrm: do not attach on the RK3588
+
+rkdrm removes the simple-framebuffer nodes when it attaches. There is no
+driver for the RK3588 display controller, so rkdrm then failed and the
+machine had no display. With the console on the framebuffer, init(8)
+panicked with "cnopen: no console device".
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/arch/arm/rockchip/rk_drm.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/sys/arch/arm/rockchip/rk_drm.c b/sys/arch/arm/rockchip/rk_drm.c
+index 68f97241b..b36bac778 100644
+--- a/sys/arch/arm/rockchip/rk_drm.c
++++ b/sys/arch/arm/rockchip/rk_drm.c
+@@ -68,6 +68,12 @@ static const struct device_compatible_entry compat_data[] = {
+ 	DEVICE_COMPAT_EOL
+ };
+ 
++static const struct device_compatible_entry unsupported_soc[] = {
++	{ .compat = "rockchip,rk3588" },
++	{ .compat = "rockchip,rk3588s" },
++	DEVICE_COMPAT_EOL
++};
++
+ static const char * fb_compatible[] = {
+ 	"simple-framebuffer",
+ 	NULL
+@@ -113,6 +119,9 @@ rk_drm_match(device_t parent, cfdata_t cf, void *aux)
+ {
+ 	struct fdt_attach_args * const faa = aux;
+ 
++	if (of_compatible_match(OF_finddevice("/"), unsupported_soc))
++		return 0;
++
+ 	return of_compatible_match(faa->faa_phandle, compat_data);
+ }
+ 
+-- 
+2.43.0
+
