@@ -1,0 +1,133 @@
+From a30c8e95f3680de67b845503c46f42a661a4f0c1 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sun, 27 Dec 2026 09:45:14 -0800
+Subject: [PATCH] rgephy, rk_eqos: set the RGMII delays from phy-mode
+
+The driver ignored the delays that phy-mode asks for. On the MNT Pocket
+Reform with the Radxa CM5 the link came up at 1000baseT, but almost
+every received packet was damaged.
+
+Pass the delays to the PHY as MIIF_RXID and MIIF_TXID, as bcmgenet does,
+and program them on the RTL8211F.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/arch/arm/rockchip/rk_eqos.c |  7 +++++++
+ sys/dev/ic/dwc_eqos.c           |  2 +-
+ sys/dev/ic/dwc_eqos_var.h       |  1 +
+ sys/dev/mii/rgephy.c            | 23 +++++++++++++++++++++++
+ sys/dev/mii/rgephyreg.h         |  7 +++++++
+ 5 files changed, 39 insertions(+), 1 deletion(-)
+
+diff --git a/sys/arch/arm/rockchip/rk_eqos.c b/sys/arch/arm/rockchip/rk_eqos.c
+index 6ab5ba0d9..a69aabc91 100644
+--- a/sys/arch/arm/rockchip/rk_eqos.c
++++ b/sys/arch/arm/rockchip/rk_eqos.c
+@@ -383,6 +383,13 @@ rk_eqos_attach(device_t parent, device_t self, void *aux)
+ 		return;
+ 	}
+ 
++	if (strcmp(phy_mode, "rgmii-id") == 0)
++		sc->sc_mii_flags = MIIF_RXID | MIIF_TXID;
++	else if (strcmp(phy_mode, "rgmii-rxid") == 0)
++		sc->sc_mii_flags = MIIF_RXID;
++	else if (strcmp(phy_mode, "rgmii-txid") == 0)
++		sc->sc_mii_flags = MIIF_TXID;
++
+ 	rk_eqos_init_props(sc, phandle);
+ 	sc->sc_phy_id = MII_PHY_ANY;
+ #define CSR_RATE_RGMII	125000000	/* default */
+diff --git a/sys/dev/ic/dwc_eqos.c b/sys/dev/ic/dwc_eqos.c
+index dd00d350e..1013b6cd7 100644
+--- a/sys/dev/ic/dwc_eqos.c
++++ b/sys/dev/ic/dwc_eqos.c
+@@ -1870,7 +1870,7 @@ eqos_attach(struct eqos_softc *sc)
+ 	mii->mii_writereg = eqos_mii_writereg;
+ 	mii->mii_statchg = eqos_mii_statchg;
+ 	mii_attach(sc->sc_dev, mii, 0xffffffff, sc->sc_phy_id, MII_OFFSET_ANY,
+-	    MIIF_DOPAUSE);
++	    MIIF_DOPAUSE | sc->sc_mii_flags);
+ 
+ 	if (LIST_EMPTY(&mii->mii_phys)) {
+ 		aprint_error_dev(sc->sc_dev, "no PHY found!\n");
+diff --git a/sys/dev/ic/dwc_eqos_var.h b/sys/dev/ic/dwc_eqos_var.h
+index ab569ab56..ed88e3bb6 100644
+--- a/sys/dev/ic/dwc_eqos_var.h
++++ b/sys/dev/ic/dwc_eqos_var.h
+@@ -79,6 +79,7 @@ struct eqos_softc {
+ 	bus_space_handle_t	sc_bsh;
+ 	bus_dma_tag_t		sc_dmat;
+ 	int			sc_phy_id;
++	int			sc_mii_flags;
+ 	uint32_t		sc_csr_clock;
+ 	uint32_t		sc_clock_range;
+ 	uint32_t		sc_hw_feature[4];
+diff --git a/sys/dev/mii/rgephy.c b/sys/dev/mii/rgephy.c
+index ef5d08092..2608c7b33 100644
+--- a/sys/dev/mii/rgephy.c
++++ b/sys/dev/mii/rgephy.c
+@@ -78,6 +78,7 @@ static void	rgephy_reset(struct mii_softc *);
+ static bool	rgephy_linkup(struct mii_softc *);
+ static void	rgephy_loop(struct mii_softc *);
+ static void	rgephy_load_dspcode(struct mii_softc *);
++static void	rgephy_rgmii_delay(struct mii_softc *);
+ 
+ static const struct mii_phy_funcs rgephy_funcs = {
+ 	rgephy_service, rgephy_status, rgephy_reset,
+@@ -617,6 +618,27 @@ rgephy_load_dspcode(struct mii_softc *sc)
+ 	DELAY(40);
+ }
+ 
++static void
++rgephy_rgmii_delay(struct mii_softc *sc)
++{
++	uint16_t page, reg;
++
++	if ((sc->mii_flags & (MIIF_RXID | MIIF_TXID)) == 0)
++		return;
++
++	PHY_READ(sc, RGEPHY_MII_PAGSR, &page);
++	PHY_WRITE(sc, RGEPHY_MII_PAGSR, RGEPHY_PAGE_RGMII);
++	if ((sc->mii_flags & MIIF_TXID) != 0) {
++		PHY_READ(sc, RGEPHY_MII_TXCR, &reg);
++		PHY_WRITE(sc, RGEPHY_MII_TXCR, reg | RGEPHY_TXCR_TXDLY);
++	}
++	if ((sc->mii_flags & MIIF_RXID) != 0) {
++		PHY_READ(sc, RGEPHY_MII_RXCR, &reg);
++		PHY_WRITE(sc, RGEPHY_MII_RXCR, reg | RGEPHY_RXCR_RXDLY);
++	}
++	PHY_WRITE(sc, RGEPHY_MII_PAGSR, page);
++}
++
+ static void
+ rgephy_reset(struct mii_softc *sc)
+ {
+@@ -653,6 +675,7 @@ rgephy_reset(struct mii_softc *sc)
+ 		phycr1 &= ~RGEPHY_PHYCR1_MDI_MMCE;
+ 		phycr1 &= ~RGEPHY_PHYCR1_ALDPS_EN;
+ 		PHY_WRITE(sc, RGEPHY_MII_PHYCR1, phycr1);
++		rgephy_rgmii_delay(sc);
+ 	} else {
+ 		PHY_WRITE(sc, 0x1F, 0x0000);
+ 		PHY_WRITE(sc, 0x0e, 0x0000);
+diff --git a/sys/dev/mii/rgephyreg.h b/sys/dev/mii/rgephyreg.h
+index 65893ebef..0105d8ec2 100644
+--- a/sys/dev/mii/rgephyreg.h
++++ b/sys/dev/mii/rgephyreg.h
+@@ -66,6 +66,13 @@
+ #define RGEPHY_PHYCR1_MDI_MMCE	__BIT(9)
+ #define RGEPHY_PHYCR1_ALDPS_EN	__BIT(2)
+ 
++#define RGEPHY_MII_PAGSR	0x1f
++#define RGEPHY_PAGE_RGMII	0x0d08
++#define RGEPHY_MII_TXCR		0x11
++#define RGEPHY_TXCR_TXDLY	__BIT(8)
++#define RGEPHY_MII_RXCR		0x15
++#define RGEPHY_RXCR_RXDLY	__BIT(3)
++
+ #define RGEPHY_MII_PHYSR	0x1a	/* PHY Specific status register */
+ #define RGEPHY_PHYSR_ALDPS	__BIT(14)
+ #define RGEPHY_PHYSR_MDI_PLUG	__BIT(13)
+-- 
+2.43.0
+
