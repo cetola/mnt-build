@@ -886,6 +886,11 @@ def build_parser() -> argparse.ArgumentParser:
         action='store_true',
         help='With build, use netbsd/src exactly as it is, for testing your own changes'
     )
+    netbsd_parser.add_argument(
+        '--no-desktop',
+        action='store_true',
+        help='With build, leave out Xfce and the extra tools'
+    )
 
     parser.add_argument(
         '--version',
@@ -981,7 +986,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if not args.sysimage:
             parser.error("mnt-build netbsd build requires --sysimage <name>")
         return report_errors(netbsd.build, args.sysimage, args.jobs, args.dry_run,
-                             args.skip_git_ops)
+                             args.skip_git_ops, not args.no_desktop)
 
     parser.error(f"Unknown command: {args.command}")
     return 2

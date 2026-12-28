@@ -1,0 +1,42 @@
+From 5160aea9003e17a1b06be074b4b0a087497cb8e9 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sun, 27 Dec 2026 13:14:02 -0800
+Subject: [PATCH 12/13] cpufreq_dt: keep the boot speed
+
+The driver went to the top speed at boot and stayed there. The MNT
+Pocket Reform gets hot well below that speed. Report the speed and
+voltage instead, and leave the change to userland.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/dev/fdt/cpufreq_dt.c | 13 ++++++-------
+ 1 file changed, 6 insertions(+), 7 deletions(-)
+
+diff --git a/sys/dev/fdt/cpufreq_dt.c b/sys/dev/fdt/cpufreq_dt.c
+index f9830ff4d..dd9cb17ce 100644
+--- a/sys/dev/fdt/cpufreq_dt.c
++++ b/sys/dev/fdt/cpufreq_dt.c
+@@ -557,14 +557,13 @@ cpufreq_dt_init(device_t self)
+ 
+ 	cpufreq_dt_init_sysctl(sc);
+ 
+-	if (sc->sc_nopp > 0) {
+-		struct cpufreq_dt_opp * const opp = &sc->sc_opp[0];
++	const u_int rate = clk_get_rate(sc->sc_clk);
++	u_int uvol = 0;
+ 
+-		aprint_normal_dev(sc->sc_dev, "rate: %u.%03u MHz, %u uV\n",
+-		    opp->freq_khz / 1000, opp->freq_khz % 1000,
+-		    opp->voltage_target_uv);
+-		cpufreq_dt_set_rate(sc, opp->freq_khz);
+-	}
++	if (sc->sc_supply != NULL)
++		fdtbus_regulator_get_voltage(sc->sc_supply, &uvol);
++	aprint_normal_dev(sc->sc_dev, "rate: %u.%03u MHz, %u uV\n",
++	    rate / 1000000, (rate / 1000) % 1000, uvol);
+ }
+ 
+ static int
+-- 
+2.43.0
+

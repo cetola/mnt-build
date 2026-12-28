@@ -1,0 +1,44 @@
+From 30e608feb5103f848f631497387c88da30a019bc Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sun, 27 Dec 2026 11:48:10 -0800
+Subject: [PATCH] dwc_mmc: do not halve the card clock twice
+
+CLKDIV divides by twice its value, and zero passes the clock through.
+The driver wrote one when the clock left after the fixed divider already
+matched the request, so the card ran at half the reported speed. The SD
+card in the MNT Pocket Reform ran at 10 MHz and read 4.6 MB/s.
+
+Take the fixed divider off first, then divide only if the clock is still
+too fast.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/dev/ic/dwc_mmc.c | 11 +++++------
+ 1 file changed, 5 insertions(+), 6 deletions(-)
+
+diff --git a/sys/dev/ic/dwc_mmc.c b/sys/dev/ic/dwc_mmc.c
+index e25478546..f250cc284 100644
+--- a/sys/dev/ic/dwc_mmc.c
++++ b/sys/dev/ic/dwc_mmc.c
+@@ -388,13 +388,12 @@ dwc_mmc_update_clock(struct dwc_mmc_softc *sc)
+ static int
+ dwc_mmc_set_clock(struct dwc_mmc_softc *sc, u_int freq)
+ {
+-	const u_int pll_freq = sc->sc_clock_freq / 1000;
+-	u_int clk_div, ciu_div;
++	const u_int ciu_div = sc->sc_ciu_div > 0 ? sc->sc_ciu_div : 1;
++	const u_int bus_freq = sc->sc_clock_freq / 1000 / ciu_div;
++	u_int clk_div;
+ 
+-	ciu_div = sc->sc_ciu_div > 0 ? sc->sc_ciu_div : 1;
+-
+-	if (freq != pll_freq)
+-		clk_div = howmany(pll_freq, freq * ciu_div);
++	if (freq < bus_freq)
++		clk_div = howmany(bus_freq, freq * 2);
+ 	else
+ 		clk_div = 0;
+ 
+-- 
+2.43.0
+

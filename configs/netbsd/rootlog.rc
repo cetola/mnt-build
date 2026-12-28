@@ -1,0 +1,21 @@
+#!/bin/sh
+# Turn on journaling after the first boot, because resize_root refuses to
+# grow a journaled root.
+#
+# PROVIDE: rootlog
+# REQUIRE: mountcritremote
+$_rc_subr_loaded . /etc/rc.subr
+name="rootlog"
+rcvar=$name
+start_cmd="rootlog_start"
+stop_cmd=":"
+rootlog_start()
+{
+	awk '$2 == "/" && $3 == "ffs" && $4 !~ /(^|,)log(,|$)/ { found = 1 } END { exit !found }' /etc/fstab || return 0
+	awk '$2 == "/" && $3 == "ffs" { $4 = $4 ",log" } { print }' /etc/fstab > /etc/fstab.new &&
+	    mv /etc/fstab.new /etc/fstab &&
+	    echo "Journaling is on from the next boot."
+}
+load_rc_config $name
+: ${rootlog:=NO}
+run_rc_command "$1"

@@ -1,0 +1,38 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "mntre,pocket-reform-radxa-cm5";
+};
+
+&{/tsadc@fec00000} {
+	status = "okay";
+};
+
+&{/pinctrl} {
+	rtc-pcfg {
+		rtc_pcfg: pcfg-pull-none-smt {
+			bias-disable;
+			input-schmitt-enable;
+		};
+	};
+
+	rtc-i2c8 {
+		rtc_i2c8: i2c8m2-xfer {
+			rockchip,pins = <1 30 9 &rtc_pcfg>, <1 31 9 &rtc_pcfg>;
+		};
+	};
+};
+
+&{/i2c@feca0000} {
+	pinctrl-names = "default";
+	pinctrl-0 = <&rtc_i2c8>;
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	rtc@68 {
+		compatible = "nxp,pcf8523";
+		reg = <0x68>;
+	};
+};

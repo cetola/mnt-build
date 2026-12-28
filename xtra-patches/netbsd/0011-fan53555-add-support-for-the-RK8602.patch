@@ -1,0 +1,186 @@
+From 21469c9349defc2b963688a68b75330dcc544162 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sun, 27 Dec 2026 13:14:02 -0800
+Subject: [PATCH 11/12] fan53555: add support for the RK8602
+
+The RK8602 feeds the fast cores on the Radxa CM5. It keeps the voltage
+in its own registers, with 6.25 mV steps from 500 mV.
+
+Check a new voltage against the limits in the device tree, and read it
+back. The caller may raise the clock next, so it must know if the write
+failed.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/dev/i2c/fan53555.c | 77 ++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 62 insertions(+), 15 deletions(-)
+
+diff --git a/sys/dev/i2c/fan53555.c b/sys/dev/i2c/fan53555.c
+index 2b262e80d..2316554bb 100644
+--- a/sys/dev/i2c/fan53555.c
++++ b/sys/dev/i2c/fan53555.c
+@@ -55,10 +55,14 @@ __KERNEL_RCSID(0, "$NetBSD: fan53555.c,v 1.10 2025/09/17 13:42:42 thorpej Exp $"
+ #define	 ID1_DIE_ID			__BITS(3,0)
+ #define	  SILERGY_DIE_ID_SYR82X		8
+ #define	  SILERGY_DIE_ID_SYR83X		9
++#define	  ROCKCHIP_DIE_ID_RK8602	10
+ #define	ID2_REG			0x04
+ #define	 ID2_DIE_REV			__BITS(3,0)
+ #define	MONITOR_REG		0x05
+ #define	 MONITOR_PGOOD			__BIT(7)
++#define	RK8602_VSEL0_REG	0x06
++#define	RK8602_VSEL1_REG	0x07
++#define	 RK8602_VSEL_NSEL		__BITS(7,0)
+ 
+ struct fan53555_softc {
+ 	device_t	sc_dev;
+@@ -68,9 +72,13 @@ struct fan53555_softc {
+ 
+ 	u_int		sc_suspend_reg;
+ 	u_int		sc_runtime_reg;
++	u_int		sc_voltage_reg;
++	uint8_t		sc_voltage_mask;
+ 
+ 	u_int		sc_base;
+ 	u_int		sc_step;
++	u_int		sc_min_uvol;
++	u_int		sc_max_uvol;
+ 
+ 	u_int		sc_ramp_delay;
+ 	u_int		sc_suspend_voltage_selector;
+@@ -79,6 +87,7 @@ struct fan53555_softc {
+ enum fan53555_vendor {
+ 	FAN_VENDOR_FAIRCHILD = 1,
+ 	FAN_VENDOR_SILERGY,
++	FAN_VENDOR_ROCKCHIP,
+ };
+ 
+ /*
+@@ -92,6 +101,7 @@ static const int fan53555_slew_rates[] = {
+ static const struct device_compatible_entry compat_data[] = {
+ 	{ .compat = "silergy,syr827",	.value = FAN_VENDOR_SILERGY },
+ 	{ .compat = "silergy,syr828",	.value = FAN_VENDOR_SILERGY },
++	{ .compat = "rockchip,rk8602",	.value = FAN_VENDOR_ROCKCHIP },
+ 	DEVICE_COMPAT_EOL
+ };
+ 
+@@ -165,25 +175,33 @@ static int
+ fan53555_set_voltage(device_t dev, u_int min_uvol, u_int max_uvol)
+ {
+ 	struct fan53555_softc * const sc = device_private(dev);
+-	uint8_t val, oval;
+-	u_int cur_uvol;
++	uint8_t val, oval, nval;
++	u_int cur_uvol, new_uvol, sel;
+ 
+-	I2C_LOCK(sc);
+-
+-	/* Get current voltage */
+-	oval = I2C_READ(sc, sc->sc_runtime_reg);
+-	cur_uvol = __SHIFTOUT(oval, VSEL_NSEL) * sc->sc_step + sc->sc_base;
+-
+-	/* Set new voltage */
+-	val = oval & ~VSEL_NSEL;
+-	val |= __SHIFTIN((min_uvol - sc->sc_base) / sc->sc_step, VSEL_NSEL);
+-	I2C_WRITE(sc, sc->sc_runtime_reg, val);
++	if (min_uvol < sc->sc_base)
++		return EINVAL;
++	sel = howmany(min_uvol - sc->sc_base, sc->sc_step);
++	new_uvol = sel * sc->sc_step + sc->sc_base;
++	if (sel > sc->sc_voltage_mask || new_uvol > max_uvol ||
++	    new_uvol < sc->sc_min_uvol || new_uvol > sc->sc_max_uvol)
++		return EINVAL;
+ 
++	I2C_LOCK(sc);
++	oval = I2C_READ(sc, sc->sc_voltage_reg);
++	cur_uvol = __SHIFTOUT(oval, sc->sc_voltage_mask) * sc->sc_step +
++	    sc->sc_base;
++	val = oval & ~sc->sc_voltage_mask;
++	val |= __SHIFTIN(sel, sc->sc_voltage_mask);
++	I2C_WRITE(sc, sc->sc_voltage_reg, val);
++	nval = I2C_READ(sc, sc->sc_voltage_reg);
+ 	I2C_UNLOCK(sc);
+ 
++	if (nval != val)
++		return EIO;
++
+ 	/* The ramp delay is in uV / us */
+ 	if (sc->sc_ramp_delay)
+-		delay(howmany(abs((int)cur_uvol - (int)min_uvol),
++		delay(howmany(abs((int)cur_uvol - (int)new_uvol),
+ 		    sc->sc_ramp_delay));
+ 
+ 	return 0;
+@@ -196,10 +214,10 @@ fan53555_get_voltage(device_t dev, u_int *puvol)
+ 	uint8_t val;
+ 
+ 	I2C_LOCK(sc);
+-	val = I2C_READ(sc, sc->sc_runtime_reg);
++	val = I2C_READ(sc, sc->sc_voltage_reg);
+ 	I2C_UNLOCK(sc);
+ 
+-	*puvol = __SHIFTOUT(val, VSEL_NSEL) * sc->sc_step + sc->sc_base;
++	*puvol = __SHIFTOUT(val, sc->sc_voltage_mask) * sc->sc_step + sc->sc_base;
+ 
+ 	return 0;
+ }
+@@ -243,6 +261,15 @@ fan53555_init(struct fan53555_softc *sc, enum fan53555_vendor vendor)
+ 			return ENXIO;
+ 		}
+ 		break;
++	case FAN_VENDOR_ROCKCHIP:
++		if (die_id != ROCKCHIP_DIE_ID_RK8602) {
++			aprint_error(": Unsupported Rockchip chip (0x%x)\n", die_id);
++			return ENXIO;
++		}
++		aprint_normal(": Rockchip RK8602\n");
++		sc->sc_base = 500000;
++		sc->sc_step = 6250;
++		break;
+ 	default:
+ 		aprint_error(": Unsupported vendor (%d)\n", vendor);
+ 		return ENXIO;
+@@ -265,6 +292,22 @@ fan53555_init(struct fan53555_softc *sc, enum fan53555_vendor vendor)
+ 		return EINVAL;
+ 	}
+ 
++	if (vendor == FAN_VENDOR_ROCKCHIP) {
++		sc->sc_voltage_reg = sc->sc_runtime_reg == VSEL0_REG ?
++		    RK8602_VSEL0_REG : RK8602_VSEL1_REG;
++		sc->sc_voltage_mask = RK8602_VSEL_NSEL;
++	} else {
++		sc->sc_voltage_reg = sc->sc_runtime_reg;
++		sc->sc_voltage_mask = VSEL_NSEL;
++	}
++
++	sc->sc_min_uvol = 0;
++	sc->sc_max_uvol = UINT_MAX;
++	of_getprop_uint32(sc->sc_phandle, "regulator-min-microvolt",
++	    &sc->sc_min_uvol);
++	of_getprop_uint32(sc->sc_phandle, "regulator-max-microvolt",
++	    &sc->sc_max_uvol);
++
+ 	of_getprop_uint32(sc->sc_phandle, "regulator-ramp-delay",
+ 	    &sc->sc_ramp_delay);
+ 	if (sc->sc_ramp_delay) {
+@@ -305,6 +348,7 @@ fan53555_attach(device_t parent, device_t self, void *aux)
+ 	struct fan53555_softc * const sc = device_private(self);
+ 	const struct device_compatible_entry *compat;
+ 	struct i2c_attach_args *ia = aux;
++	u_int uvol;
+ 
+ 	sc->sc_dev = self;
+ 	sc->sc_i2c = ia->ia_tag;
+@@ -317,6 +361,9 @@ fan53555_attach(device_t parent, device_t self, void *aux)
+ 	if (fan53555_init(sc, compat->value) != 0)
+ 		return;
+ 
++	fan53555_get_voltage(self, &uvol);
++	aprint_normal_dev(self, "%u uV\n", uvol);
++
+ 	fdtbus_register_regulator_controller(self, sc->sc_phandle,
+ 	    &fan53555_funcs);
+ }
+-- 
+2.43.0
+

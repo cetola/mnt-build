@@ -1,0 +1,30 @@
+From 1093c28716ff6cf4ca01618b131f70ebf8a45f82 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sun, 27 Dec 2026 10:51:29 -0800
+Subject: [PATCH] pcf8523rtc: enable the battery switch-over
+
+The top three bits of the third control register select the power mode.
+All ones turns the battery switch-over off, so the clock stops when the
+main power goes away. Write zero to select the standard switch-over mode.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/dev/i2c/pcf8523.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sys/dev/i2c/pcf8523.c b/sys/dev/i2c/pcf8523.c
+index 5c0764a13..2ad26fb03 100644
+--- a/sys/dev/i2c/pcf8523.c
++++ b/sys/dev/i2c/pcf8523.c
+@@ -107,7 +107,7 @@ pcf8523rtc_attach(device_t parent, device_t self, void *aux)
+ 	}
+ 	if (error == 0) {
+ 		error = iic_smbus_write_byte(sc->sc_tag, sc->sc_addr,
+-		    PCF8523_R_CONTROL_3, 0xe0, 0);
++		    PCF8523_R_CONTROL_3, 0, 0);
+ 	}
+ 	iic_release_bus(sc->sc_tag, 0);
+ 	if (error) {
+-- 
+2.43.0
+

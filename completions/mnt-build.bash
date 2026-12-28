@@ -140,7 +140,7 @@ _mnt_build_complete() {
       mapfile -t COMPREPLY < <(compgen -W "$barebox_opts" -- "$cur")
       ;;
     netbsd)
-      local netbsd_opts="build fetch --help --sysimage -j --jobs --dry-run --skip-git-ops"
+      local netbsd_opts="build fetch --help --sysimage -j --jobs --dry-run --skip-git-ops --no-desktop"
       case "$prev" in
         --sysimage)
           mapfile -t COMPREPLY < <(compgen -W "$sysimages" -- "$cur")

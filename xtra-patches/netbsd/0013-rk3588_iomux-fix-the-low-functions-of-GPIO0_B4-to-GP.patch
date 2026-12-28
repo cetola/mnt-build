@@ -1,0 +1,34 @@
+From 21a906304f22220069ec54950687efd0eb6e50ec Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sun, 27 Dec 2026 13:21:27 -0800
+Subject: [PATCH 13/13] rk3588_iomux: fix the low functions of GPIO0_B4 to
+ GPIO0_D7
+
+These pins have two selectors. Functions below 8 belong in the PMU2
+selector. Only the higher ones go through to the BUS selector. The
+driver sent all of them to the BUS selector, so the i2c0 pins on the
+Radxa CM5 were never connected and every transfer timed out.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/arch/arm/rockchip/rk3588_iomux.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/sys/arch/arm/rockchip/rk3588_iomux.c b/sys/arch/arm/rockchip/rk3588_iomux.c
+index 7cfe5cc5a..97f62208d 100644
+--- a/sys/arch/arm/rockchip/rk3588_iomux.c
++++ b/sys/arch/arm/rockchip/rk3588_iomux.c
+@@ -910,7 +910,9 @@ rk3588_iomux_set_mux(struct rk3588_iomux_softc *sc, int pin, u_int mux)
+ 	uint32_t mask = rk3588_iomux_regmap[pin].mask;
+ 	uint32_t val;
+ 
+-	if (reg0 != 0) {
++	if (reg0 != 0 && mux < 8) {
++		reg = reg0;
++	} else if (reg0 != 0) {
+ 		val = (mask << 16) | __SHIFTIN(__BIT(3), mask);
+ 		syscon_write_4(sc->sc_grf, reg0, val);
+ 	}
+-- 
+2.43.0
+

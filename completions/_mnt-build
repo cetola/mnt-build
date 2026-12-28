@@ -134,6 +134,7 @@ _mnt_build() {
         '(-j --jobs)'{-j,--jobs}'[number of parallel jobs]:jobs:' \
         '--dry-run[get the source and apply patches, do not build]' \
         '--skip-git-ops[build netbsd/src as it is]' \
+        '--no-desktop[leave out Xfce and the extra tools]' \
         '2::action:(build fetch)'
       ;;
     *)

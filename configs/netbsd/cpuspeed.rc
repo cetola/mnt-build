@@ -1,0 +1,11 @@
+#!/bin/sh
+# PROVIDE: cpuspeed
+# REQUIRE: DAEMON
+$_rc_subr_loaded . /etc/rc.subr
+name="cpuspeed"
+rcvar=$name
+command="/usr/local/sbin/${name}"
+pidfile="/var/run/${name}.pid"
+load_rc_config $name
+: ${cpuspeed:=NO}
+run_rc_command "$1"

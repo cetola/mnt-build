@@ -1,0 +1,56 @@
+From 6dd7362d84df8409b05769006b5354bb1104331e Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Sun, 27 Dec 2026 13:14:02 -0800
+Subject: [PATCH 10/12] fan53555: fix the ramp delay
+
+The slew field takes an index into the table of rates. The driver wrote
+the rate itself, which does not fit. It also multiplied the number of
+voltage steps by the ramp delay, but the ramp delay is in uV per us, so
+it waited far too long.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ sys/dev/i2c/fan53555.c | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/sys/dev/i2c/fan53555.c b/sys/dev/i2c/fan53555.c
+index fd5c0b457..2b262e80d 100644
+--- a/sys/dev/i2c/fan53555.c
++++ b/sys/dev/i2c/fan53555.c
+@@ -181,9 +181,10 @@ fan53555_set_voltage(device_t dev, u_int min_uvol, u_int max_uvol)
+ 
+ 	I2C_UNLOCK(sc);
+ 
+-	/* Time to delay is based on the number of voltage steps */
++	/* The ramp delay is in uV / us */
+ 	if (sc->sc_ramp_delay)
+-		delay((abs(cur_uvol - min_uvol) / sc->sc_step) * sc->sc_ramp_delay);
++		delay(howmany(abs((int)cur_uvol - (int)min_uvol),
++		    sc->sc_ramp_delay));
+ 
+ 	return 0;
+ }
+@@ -268,7 +269,7 @@ fan53555_init(struct fan53555_softc *sc, enum fan53555_vendor vendor)
+ 	    &sc->sc_ramp_delay);
+ 	if (sc->sc_ramp_delay) {
+ 		for (n = 0; n < __arraycount(fan53555_slew_rates); n++)
+-			if (sc->sc_ramp_delay > fan53555_slew_rates[n])
++			if (sc->sc_ramp_delay >= fan53555_slew_rates[n])
+ 				break;
+ 		if (n == __arraycount(fan53555_slew_rates)) {
+ 			aprint_error_dev(sc->sc_dev, "unsupported 'regulator-ramp-delay' value %u\n", sc->sc_ramp_delay);
+@@ -277,9 +278,10 @@ fan53555_init(struct fan53555_softc *sc, enum fan53555_vendor vendor)
+ 		I2C_LOCK(sc);
+ 		control = I2C_READ(sc, CONTROL_REG);
+ 		control &= ~CONTROL_SLEW;
+-		control |= __SHIFTIN(fan53555_slew_rates[n], CONTROL_SLEW);
++		control |= __SHIFTIN(n, CONTROL_SLEW);
+ 		I2C_WRITE(sc, CONTROL_REG, control);
+ 		I2C_UNLOCK(sc);
++		sc->sc_ramp_delay = fan53555_slew_rates[n];
+ 	}
+ 
+ 	return 0;
+-- 
+2.43.0
+
