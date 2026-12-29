@@ -1,0 +1,154 @@
+From: Stephano Cetola <stephano@cetola.net>
+Date: Mon, 28 Dec 2026 15:22:11 -0800
+Subject: [PATCH] WIP: ugen: do not share one buffer between endpoints
+
+Bulk and interrupt reads and writes on every endpoint of a device used
+the softc's single sc_buffer.  A thread gives up the kernel lock while
+it sleeps in a transfer, and usb_transfer_complete copies IN data into
+the caller's buffer from interrupt context, so a program that reads and
+writes at the same time can send received bytes to the device, or get
+its own outgoing bytes back.  Give each call its own buffer.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+diff --git a/sys/dev/usb/ugen.c b/sys/dev/usb/ugen.c
+index 930389173..ba6790d49 100644
+--- a/sys/dev/usb/ugen.c
++++ b/sys/dev/usb/ugen.c
+@@ -179,7 +179,6 @@ struct ugen_softc {
+ #define IN  1
+ 
+ 	int sc_refcnt;
+-	char sc_buffer[UGEN_BBSIZE];
+ 	u_char sc_dying;
+ 	u_char sc_attached;
+ };
+@@ -846,7 +845,7 @@ ugenclose(dev_t dev, int flag, int mode, struct lwp *l)
+ }
+ 
+ Static int
+-ugen_do_read(struct ugen_softc *sc, int endpt, struct uio *uio, int flag)
++ugen_read_buf(struct ugen_softc *sc, int endpt, struct uio *uio, int flag, char *buf)
+ {
+ 	struct ugen_endpoint *sce = &sc->sc_endpoints[endpt][IN];
+ 	uint32_t n, tn;
+@@ -888,15 +887,15 @@ ugen_do_read(struct ugen_softc *sc, int endpt, struct uio *uio, int flag)
+ 		/* Transfer as many chunks as possible. */
+ 		while (sce->q.c_cc > 0 && uio->uio_resid > 0 && !error) {
+ 			n = uimin(sce->q.c_cc, uio->uio_resid);
+-			if (n > sizeof(sc->sc_buffer))
+-				n = sizeof(sc->sc_buffer);
++			if (n > UGEN_BBSIZE)
++				n = UGEN_BBSIZE;
+ 
+ 			/* Remove a small chunk from the input queue. */
+-			q_to_b(&sce->q, sc->sc_buffer, n);
++			q_to_b(&sce->q, buf, n);
+ 			DPRINTFN(5, "got %jd chars", n, 0, 0, 0);
+ 
+ 			/* Copy the data to the user process. */
+-			error = uiomove(sc->sc_buffer, n, uio);
++			error = uiomove(buf, n, uio);
+ 			if (error)
+ 				break;
+ 		}
+@@ -978,7 +977,7 @@ ugen_do_read(struct ugen_softc *sc, int endpt, struct uio *uio, int flag)
+ 			tn = n;
+ 			err = usbd_bulk_transfer(xfer, sce->pipeh,
+ 			    sce->state & UGEN_SHORT_OK ? USBD_SHORT_XFER_OK : 0,
+-			    sce->timeout, sc->sc_buffer, &tn);
++			    sce->timeout, buf, &tn);
+ 			if (err) {
+ 				if (err == USBD_INTERRUPTED)
+ 					error = EINTR;
+@@ -989,7 +988,7 @@ ugen_do_read(struct ugen_softc *sc, int endpt, struct uio *uio, int flag)
+ 				break;
+ 			}
+ 			DPRINTFN(1, "got %jd bytes", tn, 0, 0, 0);
+-			error = uiomove(sc->sc_buffer, tn, uio);
++			error = uiomove(buf, tn, uio);
+ 			if (error || tn < n)
+ 				break;
+ 		}
+@@ -1039,6 +1038,19 @@ ugen_do_read(struct ugen_softc *sc, int endpt, struct uio *uio, int flag)
+ 	return error;
+ }
+ 
++Static int
++ugen_do_read(struct ugen_softc *sc, int endpt, struct uio *uio, int flag)
++{
++	char *buf;
++	int error;
++
++	buf = kmem_alloc(UGEN_BBSIZE, KM_SLEEP);
++	error = ugen_read_buf(sc, endpt, uio, flag, buf);
++	kmem_free(buf, UGEN_BBSIZE);
++
++	return error;
++}
++
+ static int
+ ugenread(dev_t dev, struct uio *uio, int flag)
+ {
+@@ -1055,8 +1067,8 @@ ugenread(dev_t dev, struct uio *uio, int flag)
+ }
+ 
+ Static int
+-ugen_do_write(struct ugen_softc *sc, int endpt, struct uio *uio,
+-	int flag)
++ugen_write_buf(struct ugen_softc *sc, int endpt, struct uio *uio,
++	int flag, char *buf)
+ {
+ 	struct ugen_endpoint *sce = &sc->sc_endpoints[endpt][OUT];
+ 	uint32_t n;
+@@ -1159,12 +1171,12 @@ ugen_do_write(struct ugen_softc *sc, int endpt, struct uio *uio,
+ 		if (error)
+ 			return error;
+ 		while ((n = uimin(UGEN_BBSIZE, uio->uio_resid)) != 0) {
+-			error = uiomove(sc->sc_buffer, n, uio);
++			error = uiomove(buf, n, uio);
+ 			if (error)
+ 				break;
+ 			DPRINTFN(1, "transfer %jd bytes", n, 0, 0, 0);
+ 			err = usbd_bulk_transfer(xfer, sce->pipeh, 0, sce->timeout,
+-			    sc->sc_buffer, &n);
++			    buf, &n);
+ 			if (err) {
+ 				if (err == USBD_INTERRUPTED)
+ 					error = EINTR;
+@@ -1184,12 +1196,12 @@ ugen_do_write(struct ugen_softc *sc, int endpt, struct uio *uio,
+ 			return error;
+ 		while ((n = uimin(UGETW(sce->edesc->wMaxPacketSize),
+ 		    uio->uio_resid)) != 0) {
+-			error = uiomove(sc->sc_buffer, n, uio);
++			error = uiomove(buf, n, uio);
+ 			if (error)
+ 				break;
+ 			DPRINTFN(1, "transfer %jd bytes", n, 0, 0, 0);
+ 			err = usbd_intr_transfer(xfer, sce->pipeh, 0,
+-			    sce->timeout, sc->sc_buffer, &n);
++			    sce->timeout, buf, &n);
+ 			if (err) {
+ 				if (err == USBD_INTERRUPTED)
+ 					error = EINTR;
+@@ -1208,6 +1220,20 @@ ugen_do_write(struct ugen_softc *sc, int endpt, struct uio *uio,
+ 	return error;
+ }
+ 
++Static int
++ugen_do_write(struct ugen_softc *sc, int endpt, struct uio *uio,
++	int flag)
++{
++	char *buf;
++	int error;
++
++	buf = kmem_alloc(UGEN_BBSIZE, KM_SLEEP);
++	error = ugen_write_buf(sc, endpt, uio, flag, buf);
++	kmem_free(buf, UGEN_BBSIZE);
++
++	return error;
++}
++
+ static int
+ ugenwrite(dev_t dev, struct uio *uio, int flag)
+ {
