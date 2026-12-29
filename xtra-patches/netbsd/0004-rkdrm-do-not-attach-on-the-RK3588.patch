@@ -8,6 +8,9 @@ driver for the RK3588 display controller, so rkdrm then failed and the
 machine had no display. With the console on the framebuffer, init(8)
 panicked with "cnopen: no console device".
 
+This is a stopgap until there is a driver for the RK3588 display
+controller.
+
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
  sys/arch/arm/rockchip/rk_drm.c | 9 +++++++++

@@ -1,7 +1,7 @@
 From 1093c28716ff6cf4ca01618b131f70ebf8a45f82 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Sun, 27 Dec 2026 10:51:29 -0800
-Subject: [PATCH] pcf8523rtc: enable the battery switch-over
+Subject: [PATCH] WIP: pcf8523rtc: enable the battery switch-over
 
 The top three bits of the third control register select the power mode.
 All ones turns the battery switch-over off, so the clock stops when the

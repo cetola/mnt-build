@@ -1,7 +1,7 @@
 From 23f2e540a22f6942aec5ad860c1cb2735706e969 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Sat, 26 Dec 2026 22:44:33 -0800
-Subject: [PATCH 3/5] simplefb, genfb: rotate the console on the MNT Pocket
+Subject: [PATCH 3/5] WIP: simplefb, genfb: rotate the console on the MNT Pocket
  Reform
 
 The Pocket Reform has a portrait panel that is mounted sideways, so the
