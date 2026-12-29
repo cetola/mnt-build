@@ -18,6 +18,7 @@
 #include <prop/proplib.h>
 
 #define SENSOR		"rktsadc0"
+#define LIMIT		"/var/run/cpuspeed.cap"
 #define TOP		2208	/* 2400 is no faster on this chip */
 #define SAFE		1608
 #define HOT		78
@@ -111,6 +112,18 @@ level_for(int mhz)
 	return i;
 }
 
+static void
+report(int limit, int top)
+{
+	FILE *f;
+
+	if ((f = fopen(LIMIT ".new", "w")) == NULL)
+		return;
+	fprintf(f, "%d %d\n", limit, top);
+	if (fclose(f) == 0)
+		rename(LIMIT ".new", LIMIT);
+}
+
 static int
 by_speed(const void *a, const void *b)
 {
@@ -122,7 +135,7 @@ main(void)
 {
 	uint64_t now[MAXCPU][CPUSTATES], old[MAXCPU][CPUSTATES];
 	char buf[256], *p, *s;
-	int ncpu, fd, i, c, t, cap, hold = 0, noread = 0;
+	int ncpu, fd, i, c, t, cap, reported = -1, hold = 0, noread = 0;
 	size_t len = sizeof(ncpu);
 
 	if (sysctlbyname("hw.ncpu", &ncpu, &len, NULL, 0) != 0 ||
@@ -179,6 +192,11 @@ main(void)
 				hold--;
 		}
 
+		if (cap != reported) {
+			report(speed[cap], speed[nspeed - 1]);
+			reported = cap;
+		}
+
 		len = ncpu * sizeof(now[0]);
 		if (sysctlbyname("kern.cp_time", now, &len, NULL, 0) != 0) {
 			syslog(LOG_ERR, "kern.cp_time: %m");
@@ -212,5 +230,6 @@ main(void)
 
 	for (i = 0; i < ngroup; i++)
 		set_level(&group[i], level_for(SAFE));
+	unlink(LIMIT);
 	return 0;
 }
