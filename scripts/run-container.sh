@@ -18,6 +18,11 @@ if [ -z "${CONTAINER_ENGINE:-}" ]; then
     fi
 fi
 
+if [ "$(id -u)" -ne 0 ] && [[ " ${DOCKER_FLAGS[*]} " != *" --userns"* ]] &&
+    [[ "$("${CONTAINER_ENGINE}" --version)" == *podman* ]]; then
+    DOCKER_FLAGS+=("--userns=keep-id")
+fi
+
 if [ $# -eq 0 ]; then
     "${CONTAINER_ENGINE}" run --rm -it "${DOCKER_FLAGS[@]}" \
         -v "$MOUNT_PATH:/home/builder/mnt-build" \
