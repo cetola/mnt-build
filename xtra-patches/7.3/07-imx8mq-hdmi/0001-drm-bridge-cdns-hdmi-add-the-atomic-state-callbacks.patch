@@ -1,0 +1,28 @@
+From f1516055e272a653f3f7b8dc6b79a1a43321c145 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Wed, 30 Dec 2026 07:49:16 -0800
+Subject: [PATCH] drm/bridge: cdns-hdmi: add the atomic state callbacks
+
+Since 3e32e6672fa3 ("drm/bridge: Remove legacy bridge callback support")
+drm_bridge_attach() creates a private state object for every bridge, so
+atomic_create_state must be set.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/gpu/drm/bridge/cadence/cdns-hdmi-core.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/gpu/drm/bridge/cadence/cdns-hdmi-core.c b/drivers/gpu/drm/bridge/cadence/cdns-hdmi-core.c
+index 486ca2a35d786..6e479e6cde633 100644
+--- a/drivers/gpu/drm/bridge/cadence/cdns-hdmi-core.c
++++ b/drivers/gpu/drm/bridge/cadence/cdns-hdmi-core.c
+@@ -456,6 +456,9 @@ bool cdns_hdmi_bridge_mode_fixup(struct drm_bridge *bridge,
+ }
+ 
+ static const struct drm_bridge_funcs cdns_hdmi_bridge_funcs = {
++	.atomic_create_state = drm_atomic_helper_bridge_create_state,
++	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
++	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+ 	.attach = cdns_hdmi_bridge_attach,
+ 	.mode_set = cdns_hdmi_bridge_mode_set,
+ 	.mode_valid = cdns_hdmi_bridge_mode_valid,
