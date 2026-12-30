@@ -1,0 +1,93 @@
+From b34ecd56b38a16bc47ba977da85fb92d13739a15 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
+ <sigrid@ftrv.se>
+Date: Tue, 29 Dec 2026 22:24:49 +0100
+Subject: [PATCH 77/77] nvmem: rockchip: set the ethernet mac address same way
+ as u-boot does
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+This is a direct port from U-Boot's code.
+
+Signed-off-by: Sigrid Solveig Haflínudóttir <sigrid@ftrv.se>
+---
+ drivers/nvmem/rockchip-otp.c | 48 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/drivers/nvmem/rockchip-otp.c b/drivers/nvmem/rockchip-otp.c
+index 041d628480..4eb9ebd2be 100644
+--- a/drivers/nvmem/rockchip-otp.c
++++ b/drivers/nvmem/rockchip-otp.c
+@@ -10,6 +10,9 @@
+ #include <driver.h>
+ #include <init.h>
+ #include <crc.h>
++#include <crypto/sha.h>
++#include <digest.h>
++#include <net.h>
+ #include <of.h>
+ #include <of_device.h>
+ #include <linux/clk.h>
+@@ -480,6 +483,49 @@ MODULE_DEVICE_TABLE(of, rockchip_otp_match);
+ 
+ #define CPUID_SIZE 16
+ 
++static int rockchip_setup_macaddr(const unsigned char *cpuid)
++{
++	struct eth_device *edev;
++	u8 hash[SHA256_DIGEST_SIZE];
++	char cpuid_str[CPUID_SIZE * 2 + 1];
++	struct digest *digest;
++	int i, ret;
++	u8 mac_addr[6];
++
++	/* Only generate a MAC address, if none is set in the environment */
++	for_each_netdev(edev) {
++		if (!strcmp(edev->dev.name, "eth") && edev->dev.id == 0 &&
++		    is_valid_ether_addr(edev->ethaddr))
++			return 0;
++	}
++
++	if (!IS_ENABLED(CONFIG_HAVE_DIGEST_SHA256))
++		return -ENOENT;
++
++	memset(cpuid_str, 0, sizeof(cpuid_str));
++	for (i = 0; i < CPUID_SIZE; i++)
++		sprintf(&cpuid_str[i * 2], "%02x", cpuid[i]);
++
++	digest = digest_alloc("sha256");
++	if (!digest)
++		return -ENOENT;
++
++	ret = digest_digest(digest, cpuid_str, strlen(cpuid_str), hash);
++	digest_free(digest);
++	if (ret)
++		return ret;
++
++	/* Copy 6 bytes of the hash to base the MAC address on */
++	memcpy(mac_addr, hash, 6);
++
++	/* Make this a valid MAC address and set it */
++	mac_addr[0] &= 0xfe;  /* clear multicast bit */
++	mac_addr[0] |= 0x02;  /* set local assignment bit (IEEE802) */
++	eth_register_ethaddr(0, mac_addr);
++
++	return 0;
++}
++
+ static int rockchip_otp_read_socuid(struct rockchip_otp *otp, struct nvmem_device *nvmem)
+ {
+ 	u8 low[CPUID_SIZE / 2], high[CPUID_SIZE / 2];
+@@ -511,6 +557,8 @@ static int rockchip_otp_read_socuid(struct rockchip_otp *otp, struct nvmem_devic
+ 
+ 	barebox_set_soc_uid(uidstr, &serialno, sizeof(serialno));
+ 
++	rockchip_setup_macaddr(cpuid);
++
+ 	return 0;
+ }
+ 
+-- 
+2.55.0
+

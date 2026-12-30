@@ -1,7 +1,7 @@
-From d5001f94c0dc61e5d188615b80d75d5dd17fcd8a Mon Sep 17 00:00:00 2001
+From 90c433a3eb35093f206d2c1bbc2cfe2acda00bd8 Mon Sep 17 00:00:00 2001
 From: Sascha Hauer <s.hauer@pengutronix.de>
 Date: Mon, 28 Oct 2024 15:19:46 +0100
-Subject: [PATCH 03/76] vop2: rk3588: make windows primary
+Subject: [PATCH 03/77] vop2: rk3588: make windows primary
 
 Needed to register the VOP windows on RK3588 as primary windows.
 
@@ -11,7 +11,7 @@ Signed-off-by: Sascha Hauer <s.hauer@pengutronix.de>
  1 file changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/video/rockchip/rockchip_vop2_reg.c b/drivers/video/rockchip/rockchip_vop2_reg.c
-index 63d824b6..b384fec0 100644
+index 63d824b69f..b384fec002 100644
 --- a/drivers/video/rockchip/rockchip_vop2_reg.c
 +++ b/drivers/video/rockchip/rockchip_vop2_reg.c
 @@ -183,7 +183,7 @@ static const struct vop2_win_data rk3588_vop_win_data[] = {

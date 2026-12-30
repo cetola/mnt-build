@@ -1,7 +1,7 @@
-From 1963b17aa681a4404334fb661a299add4e532180 Mon Sep 17 00:00:00 2001
+From 51c3bf8e0334265b0873984da8080bcb7bcb2936 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Fri, 30 Jan 2026 23:12:32 +0100
-Subject: [PATCH 26/76] rk3588-mnt-reform2.dts: DSI works with this clock
+Subject: [PATCH 26/77] rk3588-mnt-reform2.dts: DSI works with this clock
  setup; further experiments needed
 
 ---
@@ -9,7 +9,7 @@ Subject: [PATCH 26/76] rk3588-mnt-reform2.dts: DSI works with this clock
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
-index 0ae43391..1da3e8a7 100644
+index 0ae43391fd..1da3e8a7ac 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2.dts
 @@ -71,8 +71,10 @@ &mipidcphy1 {

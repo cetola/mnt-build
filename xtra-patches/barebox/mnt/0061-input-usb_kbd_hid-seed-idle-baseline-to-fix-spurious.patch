@@ -1,7 +1,7 @@
-From 9d3dbeff2ea110d45d58d24fe4056f724de9eb9a Mon Sep 17 00:00:00 2001
+From dcff82ad4f32eb9ff30185c25b160ba658e92bfb Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Thu, 9 Jul 2026 18:47:57 +0000
-Subject: [PATCH 66/76] input: usb_kbd_hid: seed idle baseline to fix spurious
+Subject: [PATCH 61/77] input: usb_kbd_hid: seed idle baseline to fix spurious
  keypress at connect
 
 data->old is zeroed by xzalloc. usb_kbd_poll() detects keypresses by
@@ -29,7 +29,7 @@ Signed-off-by: Stephano Cetola <stephano@cetola.net>
  1 file changed, 6 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/input/usb_kbd_hid.c b/drivers/input/usb_kbd_hid.c
-index 52c11b61..5b41be4d 100644
+index 52c11b61bf..5b41be4dc8 100644
 --- a/drivers/input/usb_kbd_hid.c
 +++ b/drivers/input/usb_kbd_hid.c
 @@ -157,8 +157,6 @@ static void usb_kbd_poll(void *arg)

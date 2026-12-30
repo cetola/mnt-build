@@ -1,14 +1,14 @@
-From 1570cbd196660553c88bd620b29b1d76abde067c Mon Sep 17 00:00:00 2001
+From e1e695b83201c410dc943f46db773f833eb34790 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Fri, 30 Jan 2026 22:13:14 +0100
-Subject: [PATCH 22/76] rk3588: try to set SPLL in lowlevel.c / entry func
+Subject: [PATCH 22/77] rk3588: try to set SPLL in lowlevel.c / entry func
 
 ---
  arch/arm/boards/mnt-reform2-rk3588/lowlevel.c | 90 +++++++++++++++++++
  1 file changed, 90 insertions(+)
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
-index b65ab25c..1a9414a9 100644
+index b65ab25c27..1a9414a941 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 +++ b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 @@ -10,10 +10,100 @@

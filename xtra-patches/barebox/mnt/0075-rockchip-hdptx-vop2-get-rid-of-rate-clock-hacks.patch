@@ -1,0 +1,300 @@
+From 38be4c42ff6fdae11d4bd033bcbf106e1a1516aa Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
+ <sigrid@ftrv.se>
+Date: Tue, 29 Dec 2026 20:57:02 +0100
+Subject: [PATCH 75/77] rockchip: hdptx, vop2: get rid of rate/clock hacks
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Signed-off-by: Sigrid Solveig Haflínudóttir <sigrid@ftrv.se>
+---
+ .../phy/rockchip/phy-rockchip-samsung-hdptx.c | 86 +++++++++++++------
+ drivers/video/rockchip/dw_hdmi_qp-rockchip.c  | 17 ++--
+ drivers/video/rockchip/rockchip_drm_vop2.c    | 12 ---
+ include/linux/phy/phy-hdmi.h                  | 42 +++++++++
+ include/linux/phy/phy.h                       |  4 +
+ 5 files changed, 115 insertions(+), 46 deletions(-)
+ create mode 100644 include/linux/phy/phy-hdmi.h
+
+diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+index 8c28837c43..1c8d78f780 100644
+--- a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
++++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+@@ -297,6 +297,7 @@ struct rk_hdptx_phy {
+ 	/* clk provider */
+ 	struct clk_hw hw;
+ 	unsigned long rate;
++	unsigned long cfg_rate; /* TMDS rate set via phy config */
+ 	atomic_t usage_count;
+ };
+ 
+@@ -759,6 +760,25 @@ static bool rk_hdptx_phy_clk_pll_calc(unsigned int data_rate,
+ 	return true;
+ }
+ 
++static bool rk_hdptx_phy_rate_valid(unsigned long rate)
++{
++	u32 bit_rate = rate / 100;
++	int i;
++
++	if (rate > HDMI20_MAX_RATE) // huh???
++		return true;
++
++	for (i = 0; i < ARRAY_SIZE(ropll_tmds_cfg); i++) {
++		if (bit_rate == ropll_tmds_cfg[i].bit_rate)
++			return true;
++	}
++
++	if (!rk_hdptx_phy_clk_pll_calc(bit_rate, NULL))
++		return false;
++
++	return true;
++}
++
+ static int rk_hdptx_ropll_tmds_cmn_config(struct rk_hdptx_phy *hdptx,
+ 					  unsigned int rate)
+ {
+@@ -926,23 +946,18 @@ static int rk_hdptx_phy_consumer_put(struct rk_hdptx_phy *hdptx, bool force)
+ static int rk_hdptx_phy_power_on(struct phy *phy)
+ {
+ 	struct rk_hdptx_phy *hdptx = phy_get_drvdata(phy);
+-	int ret;
++	u32 bit_rate = hdptx->cfg_rate / 100;
+ 	int bus_width = phy_get_bus_width(hdptx->phy);
+-	/*
+-	 * FIXME: Temporary workaround to pass pixel_clk_rate
+-	 * from the HDMI bridge driver until phy_configure_opts_hdmi
+-	 * becomes available in the PHY API.
+-	 */
+-	unsigned int rate = bus_width & 0xfffffff;
++	int ret;
+ 
+-	dev_dbg(hdptx->dev, "%s bus_width=%x rate=%u\n",
+-		__func__, bus_width, rate);
++	dev_dbg(hdptx->dev, "%s bus_width=%x bit_rate=%u\n",
++		__func__, bus_width, bit_rate);
+ 
+-	ret = rk_hdptx_phy_consumer_get(hdptx, rate);
++	ret = rk_hdptx_phy_consumer_get(hdptx, bit_rate);
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = rk_hdptx_ropll_tmds_mode_config(hdptx, rate);
++	ret = rk_hdptx_ropll_tmds_mode_config(hdptx, bit_rate);
+ 	if (ret)
+ 		rk_hdptx_phy_consumer_put(hdptx, true);
+  
+@@ -952,12 +967,31 @@ static int rk_hdptx_phy_power_on(struct phy *phy)
+ static int rk_hdptx_phy_power_off(struct phy *phy)
+ {
+ 	struct rk_hdptx_phy *hdptx = phy_get_drvdata(phy);
++
++	hdptx->cfg_rate = 0;
++
+ 	return rk_hdptx_phy_consumer_put(hdptx, false);
+ }
+ 
++static int rk_hdptx_phy_configure(struct phy *phy,
++				  union phy_configure_opts *opts)
++{
++	struct rk_hdptx_phy *hdptx = phy_get_drvdata(phy);
++	unsigned long rate = opts->hdmi.tmds_char_rate;
++
++	if (!rk_hdptx_phy_rate_valid(rate)) {
++		dev_err(hdptx->dev, "invalid TMDS rate %lu\n", rate);
++		return -EINVAL;
++	}
++	hdptx->cfg_rate = rate;
++
++	return 0;
++}
++
+ static const struct phy_ops rk_hdptx_phy_ops = {
+ 	.power_on  = rk_hdptx_phy_power_on,
+ 	.power_off = rk_hdptx_phy_power_off,
++	.configure = rk_hdptx_phy_configure,
+ };
+ 
+ static struct rk_hdptx_phy *to_rk_hdptx_phy(struct clk_hw *hw)
+@@ -991,24 +1025,24 @@ static unsigned long rk_hdptx_phy_clk_recalc_rate(struct clk_hw *hw,
+ 	return hdptx->rate;
+ }
+ 
+-static long rk_hdptx_phy_clk_round_rate(struct clk_hw *hw, unsigned long rate,
+-					unsigned long *parent_rate)
++static int rk_hdptx_phy_clk_determine_rate(struct clk_hw *hw,
++					   struct clk_rate_request *req)
+ {
+-	u32 bit_rate = rate / 100;
+-	int i;
++	struct rk_hdptx_phy *hdptx = to_rk_hdptx_phy(hw);
++	unsigned long rate = req->rate;
+ 
+-	if (rate > HDMI20_MAX_RATE)
+-		return rate;
+-
+-	for (i = 0; i < ARRAY_SIZE(ropll_tmds_cfg); i++)
+-		if (bit_rate == ropll_tmds_cfg[i].bit_rate)
+-			break;
+-
+-	if (i == ARRAY_SIZE(ropll_tmds_cfg) &&
+-	    !rk_hdptx_phy_clk_pll_calc(bit_rate, NULL))
++	/*
++	 * The rate cannot change after PHY is configured, else
++	 * picture on DSI gets all messed up. Leave it as is then.
++	 */
++	if (hdptx->cfg_rate != 0)
++		rate = hdptx->cfg_rate;
++	else if (!rk_hdptx_phy_rate_valid(rate))
+ 		return -EINVAL;
+ 
+-	return rate;
++	req->rate = rate;
++
++	return 0;
+ }
+ 
+ static int rk_hdptx_phy_clk_set_rate(struct clk_hw *hw, unsigned long rate,
+@@ -1023,7 +1057,7 @@ static const struct clk_ops hdptx_phy_clk_ops = {
+ 	.enable = rk_hdptx_phy_clk_prepare,
+ 	.disable = rk_hdptx_phy_clk_unprepare,
+ 	.recalc_rate = rk_hdptx_phy_clk_recalc_rate,
+-	.round_rate = rk_hdptx_phy_clk_round_rate,
++	.determine_rate = rk_hdptx_phy_clk_determine_rate,
+ 	.set_rate = rk_hdptx_phy_clk_set_rate,
+ };
+ 
+diff --git a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
+index 2402bb3ef4..f601fb34f4 100644
+--- a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
++++ b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
+@@ -63,20 +63,21 @@ static int dw_hdmi_qp_rk3588_mode_set(struct dw_hdmi_qp *dw_hdmi, void *data,
+ 				      const struct drm_display_mode *mode)
+ {
+ 	struct rockchip_hdmi_qp *hdmi = data;
++	union phy_configure_opts cfg = {
++		.hdmi = {
++			.tmds_char_rate = mode->clock * 1000ULL,
++		},
++	};
+ 
+ 	/* Unconditionally switch to TMDS as FRL is not yet supported */
+ 	gpiod_set_value(hdmi->enable_gpio, 1);
+ 
+ 	/*
+-	 * FIXME: Temporary workaround to pass pixel clock rate
+-	 * to the PHY driver until phy_configure_opts_hdmi
+-	 * becomes available in the PHY API. See also the related
+-	 * comment in rk_hdptx_phy_power_on() from
+-	 * drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
++	 * Configure the PHY before dclk_vop* is set
++	 * (parent clock must be set because dclk_vop2 will not set the
++	 * rate on the parent).
+ 	 */
+-	phy_set_bus_width(hdmi->phy, mode->clock * 10);
+-
+-	return 0;
++	return phy_configure(hdmi->phy, &cfg);
+ }
+ 
+ static int dw_hdmi_qp_rk3588_phy_init(struct dw_hdmi_qp *dw_hdmi, void *data)
+diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
+index d04716ab46..5b58c42102 100644
+--- a/drivers/video/rockchip/rockchip_drm_vop2.c
++++ b/drivers/video/rockchip/rockchip_drm_vop2.c
+@@ -1126,18 +1126,6 @@ static void vop2_crtc_atomic_enable(struct vop2_video_port *vp,
+ 
+ 	clk_set_rate(vp->dclk, clock);
+ 
+-	// HACK: Make sure parent clock gets set
+-	// because dclk_vop2 will not set the rate 
+-	// on the parent
+-	if (vp->id == 2) {
+-		vp->dclk_src = clk_get_parent(vp->dclk);
+-		if (vp->dclk_src) {
+-			pr_debug("%s setting rate on %s, rate: %lu\n", __func__, vp->dclk_src->name, clock);
+-			clk_set_rate(vp->dclk_src, clock);
+-		}
+-	}
+-
+-
+ 	vop2_post_config(vp, mode);
+ 
+ 	vop2_cfg_done(vp);
+diff --git a/include/linux/phy/phy-hdmi.h b/include/linux/phy/phy-hdmi.h
+new file mode 100644
+index 0000000000..1d4b624750
+--- /dev/null
++++ b/include/linux/phy/phy-hdmi.h
+@@ -0,0 +1,42 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Copyright 2022,2024 NXP
++ */
++
++#ifndef __PHY_HDMI_H_
++#define __PHY_HDMI_H_
++
++#include <linux/types.h>
++
++enum phy_hdmi_mode {
++	PHY_HDMI_MODE_TMDS,
++	PHY_HDMI_MODE_FRL,
++};
++
++/**
++ * struct phy_configure_opts_hdmi - HDMI configuration set
++ * @bpc: Bits per color channel.
++ * @tmds_char_rate: HDMI TMDS Character Rate in Hertz.
++ * @frl.rate_per_lane: HDMI FRL Rate per Lane in Gbps.
++ * @frl.lanes: HDMI FRL lanes count.
++ * @frl.ffe_level: Transmitter Feed Forward Equalizer Level.
++ *	Optional, only meaningful when set_ffe_level flag is on.
++ * @frl.set_ffe_level: Flag indicating whether or not to reconfigure ffe_level.
++ *	All the other struct fields must be ignored when this is used.
++ *
++ * This structure is used to represent the configuration state of a HDMI phy.
++ */
++struct phy_configure_opts_hdmi {
++	unsigned int bpc;
++	union {
++		unsigned long long tmds_char_rate;
++		struct {
++			u8 rate_per_lane;
++			u8 lanes;
++			u8 ffe_level;
++			u8 set_ffe_level : 1;
++		} frl;
++	};
++};
++
++#endif /* __PHY_HDMI_H_ */
+diff --git a/include/linux/phy/phy.h b/include/linux/phy/phy.h
+index 89e62dee91..daa3a9273a 100644
+--- a/include/linux/phy/phy.h
++++ b/include/linux/phy/phy.h
+@@ -17,6 +17,7 @@
+ #include <linux/err.h>
+ #include <of.h>
+ #include <regulator.h>
++#include <linux/phy/phy-hdmi.h>
+ #include <linux/phy/phy-mipi-dphy.h>
+ 
+ struct phy;
+@@ -49,9 +50,12 @@ enum phy_mode {
+  *
+  * @mipi_dphy:	Configuration set applicable for phys supporting
+  *		the MIPI_DPHY phy mode.
++ * @hdmi:	Configuration set applicable for phys supporting
++ *		the HDMI phy mode.
+  */
+ union phy_configure_opts {
+ 	struct phy_configure_opts_mipi_dphy	mipi_dphy;
++	struct phy_configure_opts_hdmi		hdmi;
+ };
+ 
+ /**
+-- 
+2.55.0
+

@@ -1,7 +1,7 @@
-From 2f92f2841169431540c87beb04100610006f6a40 Mon Sep 17 00:00:00 2001
+From 7d0339526d0111d4bcd02b2e0fbfdf0e74ed4818 Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Tue, 16 Jun 2026 14:22:54 +1000
-Subject: [PATCH 58/76] Re-enable usbdpphy devices, add fixup scripts, update
+Subject: [PATCH 58/77] Re-enable usbdpphy devices, add fixup scripts, update
  docs
 
 - Adds utility scripts to disable devices known to cause issues with OpenBSD7.9
@@ -17,7 +17,7 @@ Subject: [PATCH 58/76] Re-enable usbdpphy devices, add fixup scripts, update
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd
 new file mode 100644
-index 00000000..3b0f6350
+index 0000000000..3b0f635001
 --- /dev/null
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd
 @@ -0,0 +1,8 @@
@@ -32,7 +32,7 @@ index 00000000..3b0f6350
 \ No newline at end of file
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd7.9 b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd7.9
 new file mode 100644
-index 00000000..18487b36
+index 0000000000..18487b3620
 --- /dev/null
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-openbsd7.9
 @@ -0,0 +1,7 @@
@@ -45,7 +45,7 @@ index 00000000..18487b36
 +of_property -s -f /display-subsystem/ status disabled
 \ No newline at end of file
 diff --git a/arch/arm/dts/rk3588-mnt-pocket-reform.dts b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
-index 6a211a44..411c58ea 100644
+index 6a211a44b1..411c58ea23 100644
 --- a/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 +++ b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 @@ -987,7 +987,7 @@ &usb_host1_ohci {

@@ -1,7 +1,7 @@
-From 40125f9610780f9b1a0d78a09baa609f594dc367 Mon Sep 17 00:00:00 2001
+From 4a5936fc15182724396a96826b4c288a11cb85e8 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Fri, 23 Jan 2026 22:16:55 +0100
-Subject: [PATCH 19/76] fbconsole init: correct rotation, bigger font, start
+Subject: [PATCH 19/77] fbconsole init: correct rotation, bigger font, start
  usb
 
 ---
@@ -9,7 +9,7 @@ Subject: [PATCH 19/76] fbconsole init: correct rotation, bigger font, start
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/defaultenv/defaultenv-2-base/init/fbconsole b/defaultenv/defaultenv-2-base/init/fbconsole
-index 761730ca..436b4ee7 100644
+index 761730ca71..436b4ee7d8 100644
 --- a/defaultenv/defaultenv-2-base/init/fbconsole
 +++ b/defaultenv/defaultenv-2-base/init/fbconsole
 @@ -3,4 +3,8 @@

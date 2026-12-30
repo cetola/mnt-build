@@ -1,14 +1,14 @@
-From 7b63749a7cf5f76f071b343af893a4a448ba15fd Mon Sep 17 00:00:00 2001
+From 1e96628a289ab7c647db855306ecb9904fc2288b Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 15 Jan 2026 15:19:14 +1100
-Subject: [PATCH 13/76] WIP: Move clock enabling to dcphy probe
+Subject: [PATCH 13/77] WIP: Move clock enabling to dcphy probe
 
 ---
  .../phy/rockchip/phy-rockchip-samsung-dcphy.c | 34 +++++++++++--------
  1 file changed, 19 insertions(+), 15 deletions(-)
 
 diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
-index 81cf0aa1..d3a6868e 100644
+index 81cf0aa11b..d3a6868e2e 100644
 --- a/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 +++ b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 @@ -1392,21 +1392,6 @@ static int samsung_mipi_dphy_power_on(struct samsung_mipi_dcphy *samsung)

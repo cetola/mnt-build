@@ -1,7 +1,7 @@
-From e19ae9fbb1ef658bb00636018bf7b3c1bd10b1ca Mon Sep 17 00:00:00 2001
+From 08875d155209da7ab314b3d2b3521e28f0a6bbc7 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 12 Feb 2026 14:19:02 +1100
-Subject: [PATCH 33/76] Clean up DSI2 drivers
+Subject: [PATCH 33/77] Clean up DSI2 drivers
 
 ---
  drivers/video/dw_mipi_dsi2.c                  | 278 +-----------------
@@ -10,7 +10,7 @@ Subject: [PATCH 33/76] Clean up DSI2 drivers
  3 files changed, 34 insertions(+), 516 deletions(-)
 
 diff --git a/drivers/video/dw_mipi_dsi2.c b/drivers/video/dw_mipi_dsi2.c
-index 88b6e946..145ac4ee 100644
+index 88b6e94649..145ac4ee0b 100644
 --- a/drivers/video/dw_mipi_dsi2.c
 +++ b/drivers/video/dw_mipi_dsi2.c
 @@ -9,7 +9,6 @@
@@ -543,7 +543,7 @@ index 88b6e946..145ac4ee 100644
  }
  EXPORT_SYMBOL_GPL(dw_mipi_dsi2_bind);
 diff --git a/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c b/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c
-index 611c14ce..9ddd9a25 100644
+index 611c14ce0e..9ddd9a25cf 100644
 --- a/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c
 +++ b/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c
 @@ -9,35 +9,20 @@
@@ -937,7 +937,7 @@ index 611c14ce..9ddd9a25 100644
  	.probe = dw_mipi_dsi2_rockchip_probe,
  	.name = "dw-mipi-dsi2",
 diff --git a/include/video/dw_mipi_dsi2.h b/include/video/dw_mipi_dsi2.h
-index c58650a8..ae5c6836 100644
+index c58650a8a0..ae5c683649 100644
 --- a/include/video/dw_mipi_dsi2.h
 +++ b/include/video/dw_mipi_dsi2.h
 @@ -10,13 +10,9 @@

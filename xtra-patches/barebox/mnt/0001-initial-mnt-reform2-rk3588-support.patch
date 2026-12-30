@@ -1,7 +1,7 @@
-From 615670b7beaccfa6b57a31c5a95e0703f5827682 Mon Sep 17 00:00:00 2001
+From 36ce088d493367911ad57866c4da0443dea6eac2 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Sun, 26 Oct 2025 00:01:08 +0200
-Subject: [PATCH 01/76] initial mnt-reform2-rk3588 support
+Subject: [PATCH 01/77] initial mnt-reform2-rk3588 support
 
 ---
  arch/arm/boards/Makefile                      |  1 +
@@ -15,7 +15,7 @@ Subject: [PATCH 01/76] initial mnt-reform2-rk3588 support
  create mode 100644 arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 
 diff --git a/arch/arm/boards/Makefile b/arch/arm/boards/Makefile
-index 3ea68ad4..505e4f6f 100644
+index 3ea68ad465..505e4f6f32 100644
 --- a/arch/arm/boards/Makefile
 +++ b/arch/arm/boards/Makefile
 @@ -188,6 +188,7 @@ obj-$(CONFIG_MACH_LS1046ARDB)			+= ls1046ardb/
@@ -28,7 +28,7 @@ index 3ea68ad4..505e4f6f 100644
  obj-$(CONFIG_MACH_RK3562_KICKPI_K3)		+= rockchip-rk3562-kickpi-k3/
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/Makefile b/arch/arm/boards/mnt-reform2-rk3588/Makefile
 new file mode 100644
-index 00000000..b37b6c87
+index 0000000000..b37b6c870b
 --- /dev/null
 +++ b/arch/arm/boards/mnt-reform2-rk3588/Makefile
 @@ -0,0 +1,3 @@
@@ -37,7 +37,7 @@ index 00000000..b37b6c87
 +lwl-y += lowlevel.o
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/board.c b/arch/arm/boards/mnt-reform2-rk3588/board.c
 new file mode 100644
-index 00000000..8bf32e67
+index 0000000000..8bf32e6796
 --- /dev/null
 +++ b/arch/arm/boards/mnt-reform2-rk3588/board.c
 @@ -0,0 +1,57 @@
@@ -100,7 +100,7 @@ index 00000000..8bf32e67
 +BAREBOX_DEEP_PROBE_ENABLE(reform2_rk3588_of_match);
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 new file mode 100644
-index 00000000..8649fa6b
+index 0000000000..8649fa6b32
 --- /dev/null
 +++ b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 @@ -0,0 +1,25 @@
@@ -130,7 +130,7 @@ index 00000000..8649fa6b
 +	rk3588_barebox_entry(__dtb_rk3588_mnt_reform2_start);
 +}
 diff --git a/arch/arm/mach-rockchip/Kconfig b/arch/arm/mach-rockchip/Kconfig
-index 3fd4498c..9a8a1a89 100644
+index 3fd4498c64..9a8a1a8959 100644
 --- a/arch/arm/mach-rockchip/Kconfig
 +++ b/arch/arm/mach-rockchip/Kconfig
 @@ -103,6 +103,12 @@ config MACH_PINE64_PINETAB2

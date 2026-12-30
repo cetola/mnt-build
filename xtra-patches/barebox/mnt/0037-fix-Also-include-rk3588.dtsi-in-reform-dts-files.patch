@@ -1,7 +1,7 @@
-From e954e2167fa7b1925b6903f4059baacd2faa4524 Mon Sep 17 00:00:00 2001
+From 06c5722b77282e394c28ca712244dc1cb22350e0 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Wed, 18 Feb 2026 15:15:51 +1100
-Subject: [PATCH 37/76] fix: Also include rk3588.dtsi in reform dts files
+Subject: [PATCH 37/77] fix: Also include rk3588.dtsi in reform dts files
 
 Without the SCMI clock rates getting set from arch/arm/dts/rk3588.dtsi, booting linux takes much longer (around 2 minutes longer in my testing).
 ---
@@ -12,7 +12,7 @@ Without the SCMI clock rates getting set from arch/arm/dts/rk3588.dtsi, booting 
  4 files changed, 4 insertions(+)
 
 diff --git a/arch/arm/dts/rk3588-mnt-pocket-reform.dts b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
-index 3fc12b32..48040a8e 100644
+index 3fc12b3269..48040a8e9f 100644
 --- a/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 +++ b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 @@ -13,6 +13,7 @@
@@ -24,7 +24,7 @@ index 3fc12b32..48040a8e 100644
  / {
  	model = "MNT Pocket Reform with RCORE RK3588 Module";
 diff --git a/arch/arm/dts/rk3588-mnt-reform-next.dts b/arch/arm/dts/rk3588-mnt-reform-next.dts
-index 6c619db2..1a140600 100644
+index 6c619db2a9..1a14060054 100644
 --- a/arch/arm/dts/rk3588-mnt-reform-next.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform-next.dts
 @@ -13,6 +13,7 @@
@@ -36,7 +36,7 @@ index 6c619db2..1a140600 100644
  / {
  	model = "MNT Reform Next with RCORE RK3588 Module";
 diff --git a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
-index 0548dcc5..e6a9b679 100644
+index 0548dcc596..e6a9b679f0 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 @@ -13,6 +13,7 @@
@@ -48,7 +48,7 @@ index 0548dcc5..e6a9b679 100644
  / {
  	model = "MNT Reform 2 with RCORE-DSI RK3588 Module";
 diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
-index e165e50a..a4413ed8 100644
+index e165e50aee..a4413ed841 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2.dts
 @@ -13,6 +13,7 @@

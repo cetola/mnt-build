@@ -1,14 +1,14 @@
-From 67d2e50161c513e3a39032ca477ee92cf44a823b Mon Sep 17 00:00:00 2001
+From a6cfb20b24401f9638c0271297b75280d8c64bb7 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 15 Jan 2026 15:07:45 +1100
-Subject: [PATCH 08/76] Write IPI color depth field
+Subject: [PATCH 08/77] Write IPI color depth field
 
 ---
  .../video/rockchip/dw-mipi-dsi2-rockchip.c    | 26 ++++++++++++-------
  1 file changed, 17 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c b/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c
-index 1d8e3d2e..611c14ce 100644
+index 1d8e3d2e34..611c14ce0e 100644
 --- a/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c
 +++ b/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c
 @@ -94,17 +94,17 @@ struct dw_mipi_dsi2_rockchip {

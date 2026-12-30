@@ -1,7 +1,7 @@
-From ccc33131462c903b9aa4ac281eae3784493fc83e Mon Sep 17 00:00:00 2001
+From 94942641f05e7ed30ca063024b13019e7209cc0f Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Tue, 19 May 2026 16:35:50 +1000
-Subject: [PATCH 43/76] Create defaultenv for mnt-reform2-rk3588 and move
+Subject: [PATCH 43/77] Create defaultenv for mnt-reform2-rk3588 and move
  fbconsole script
 
 ---
@@ -12,7 +12,7 @@ Subject: [PATCH 43/76] Create defaultenv for mnt-reform2-rk3588 and move
  rename {defaultenv/defaultenv-2-base => arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588}/init/fbconsole (73%)
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/Makefile b/arch/arm/boards/mnt-reform2-rk3588/Makefile
-index b37b6c87..5e3732b4 100644
+index b37b6c870b..5e3732b4ae 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/Makefile
 +++ b/arch/arm/boards/mnt-reform2-rk3588/Makefile
 @@ -1,3 +1,4 @@
@@ -22,7 +22,7 @@ index b37b6c87..5e3732b4 100644
 +bbenv-y += defaultenv-mnt-reform2-rk3588
 \ No newline at end of file
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/board.c b/arch/arm/boards/mnt-reform2-rk3588/board.c
-index 5b32e107..eeacf51e 100644
+index 5b32e107cd..eeacf51eb0 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/board.c
 +++ b/arch/arm/boards/mnt-reform2-rk3588/board.c
 @@ -2,6 +2,7 @@
@@ -46,7 +46,7 @@ diff --git a/defaultenv/defaultenv-2-base/init/fbconsole b/arch/arm/boards/mnt-r
 similarity index 73%
 rename from defaultenv/defaultenv-2-base/init/fbconsole
 rename to arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
-index a07dc5a0..f14d53e4 100644
+index a07dc5a0bc..f14d53e42c 100644
 --- a/defaultenv/defaultenv-2-base/init/fbconsole
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
 @@ -11,11 +11,17 @@ clk_set_parent b0pll pll_b0pll

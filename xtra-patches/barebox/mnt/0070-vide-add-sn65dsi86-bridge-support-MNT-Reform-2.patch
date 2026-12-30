@@ -1,8 +1,8 @@
-From 2894526dcd4668a3edb0051c69ec5731351272cd Mon Sep 17 00:00:00 2001
+From 68cfcee3cf3b996ee65ae9be3553d9ab943d4d8d Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
  <sigrid@ftrv.se>
 Date: Mon, 14 Dec 2026 00:57:26 +0100
-Subject: [PATCH 75/76] vide: add sn65dsi86 bridge support (MNT Reform 2)
+Subject: [PATCH 70/77] vide: add sn65dsi86 bridge support (MNT Reform 2)
 
 This is originally implemented by cinap_lenrek with some
 additions from me, on the boundary fork of u-boot.
@@ -17,7 +17,7 @@ LCDIF was stripped out and the driver adapted to barebox.
  create mode 100644 drivers/video/sn65dsi86.c
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/board.c b/arch/arm/boards/mnt-reform2-rk3588/board.c
-index eeacf51e..7c9e74cf 100644
+index eeacf51eb0..7c9e74cfdf 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/board.c
 +++ b/arch/arm/boards/mnt-reform2-rk3588/board.c
 @@ -42,6 +42,9 @@ static int reform2_rk3588_probe(struct device *dev)
@@ -31,7 +31,7 @@ index eeacf51e..7c9e74cf 100644
  
  	return 0;
 diff --git a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
-index f14431d2..926bc264 100644
+index f14431d2a3..926bc264c4 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 @@ -24,6 +24,7 @@ aliases {
@@ -43,7 +43,7 @@ index f14431d2..926bc264 100644
  
  	chosen {
 diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
-index 5412f202..8d6d5d9b 100644
+index 5412f202e6..8d6d5d9b48 100644
 --- a/drivers/video/Kconfig
 +++ b/drivers/video/Kconfig
 @@ -187,6 +187,15 @@ config DRIVER_VIDEO_TC358767
@@ -63,7 +63,7 @@ index 5412f202..8d6d5d9b 100644
  	bool "Simple panel support"
  	select VIDEO_VPL
 diff --git a/drivers/video/Makefile b/drivers/video/Makefile
-index 07c9a429..8e7d3adc 100644
+index 07c9a42969..8e7d3adcbd 100644
 --- a/drivers/video/Makefile
 +++ b/drivers/video/Makefile
 @@ -9,6 +9,7 @@ obj-$(CONFIG_FRAMEBUFFER_CONSOLE) += fbconsole.o
@@ -76,7 +76,7 @@ index 07c9a429..8e7d3adc 100644
  obj-$(CONFIG_DRIVER_VIDEO_MIPI_DSI) += mipi_dsi.o
 diff --git a/drivers/video/sn65dsi86.c b/drivers/video/sn65dsi86.c
 new file mode 100644
-index 00000000..0301d29e
+index 0000000000..0301d29ec1
 --- /dev/null
 +++ b/drivers/video/sn65dsi86.c
 @@ -0,0 +1,367 @@

@@ -1,14 +1,14 @@
-From c3f8d43dd4fcfe5afe21684dcf155277564ddf7d Mon Sep 17 00:00:00 2001
+From bcebbb54a4e100879532df7078a16bae64824410 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 12 Feb 2026 14:23:47 +1100
-Subject: [PATCH 34/76] Clean up dcphy driver
+Subject: [PATCH 34/77] Clean up dcphy driver
 
 ---
  .../phy/rockchip/phy-rockchip-samsung-dcphy.c | 125 +-----------------
  1 file changed, 3 insertions(+), 122 deletions(-)
 
 diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
-index d3a6868e..b8831a97 100644
+index d3a6868e2e..b8831a975e 100644
 --- a/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 +++ b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 @@ -9,24 +9,15 @@

@@ -1,7 +1,7 @@
-From e23069fd05ef1fb7135bf4276878e574ecac1fb6 Mon Sep 17 00:00:00 2001
+From 458747f3ee907dc93e43b83eb3dc53f72e67aac1 Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Wed, 20 May 2026 16:31:15 +1000
-Subject: [PATCH 45/76] Add bootsource script to set default boot sequence
+Subject: [PATCH 45/77] Add bootsource script to set default boot sequence
 
 This is mainly done to remove the "net" boot option from automatically booting in the case of issues with USB devices. It can still be booted manually with `boot net` from the shell.
 ---
@@ -11,7 +11,7 @@ This is mainly done to remove the "net" boot option from automatically booting i
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/bootsource b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/bootsource
 new file mode 100644
-index 00000000..5d35f6fb
+index 0000000000..5d35f6fb49
 --- /dev/null
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/bootsource
 @@ -0,0 +1,8 @@

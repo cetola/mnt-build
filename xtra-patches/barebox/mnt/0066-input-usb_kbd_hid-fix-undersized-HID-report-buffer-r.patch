@@ -1,7 +1,7 @@
-From 761a737a804569737b290f6330a62e2ff815b8b9 Mon Sep 17 00:00:00 2001
+From fdc3a015d2a73a799f80d0c2082a932ceaddf789 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Sat, 11 Jul 2026 18:17:23 +0000
-Subject: [PATCH 71/76] input: usb_kbd_hid: fix undersized HID report
+Subject: [PATCH 66/77] input: usb_kbd_hid: fix undersized HID report
  buffer/read
 
 USB_KBD_BOOT_REPORT_SIZE was 8, the classic boot-protocol size
@@ -24,7 +24,7 @@ Signed-off-by: Stephano Cetola <stephano@cetola.net>
  1 file changed, 11 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/input/usb_kbd_hid.c b/drivers/input/usb_kbd_hid.c
-index 658dc1db..7406997d 100644
+index 658dc1dbb9..7406997d79 100644
 --- a/drivers/input/usb_kbd_hid.c
 +++ b/drivers/input/usb_kbd_hid.c
 @@ -29,10 +29,11 @@

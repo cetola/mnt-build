@@ -1,7 +1,7 @@
-From cf4b71bbbc94d21a02b42bd49091014859d1df68 Mon Sep 17 00:00:00 2001
+From 6e606c338a17b8b30562ed353dd2c51f969d3da8 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Fri, 21 Nov 2025 12:13:16 +1100
-Subject: [PATCH 06/76] WIP: Trying to get the panel working
+Subject: [PATCH 06/77] WIP: Trying to get the panel working
 
 ---
  arch/arm/dts/rk3588-mnt-reform2.dts           |   47 +
@@ -22,7 +22,7 @@ Subject: [PATCH 06/76] WIP: Trying to get the panel working
  create mode 100644 include/video/dw_mipi_dsi2.h
 
 diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
-index 824c0a82..c41209d5 100644
+index 824c0a8226..c41209d5d9 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2.dts
 @@ -39,3 +39,50 @@ &usb_host1_ehci {
@@ -77,7 +77,7 @@ index 824c0a82..c41209d5 100644
 +	};
 +};
 diff --git a/drivers/phy/rockchip/Makefile b/drivers/phy/rockchip/Makefile
-index 098b7d17..37d17077 100644
+index 098b7d1792..37d17077d5 100644
 --- a/drivers/phy/rockchip/Makefile
 +++ b/drivers/phy/rockchip/Makefile
 @@ -3,5 +3,7 @@ obj-$(CONFIG_PHY_ROCKCHIP_INNO_DSIDPHY)	+= phy-rockchip-inno-dsidphy.o
@@ -90,7 +90,7 @@ index 098b7d17..37d17077 100644
  obj-$(CONFIG_PHY_ROCKCHIP_USBDP) += phy-rockchip-usbdp.o
 diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 new file mode 100644
-index 00000000..742196ec
+index 0000000000..742196ec6b
 --- /dev/null
 +++ b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 @@ -0,0 +1,1793 @@
@@ -1888,7 +1888,7 @@ index 00000000..742196ec
 +MODULE_DESCRIPTION("Samsung MIPI DCPHY Driver");
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/video/Makefile b/drivers/video/Makefile
-index b71b93af..299a3258 100644
+index b71b93af4d..299a32582c 100644
 --- a/drivers/video/Makefile
 +++ b/drivers/video/Makefile
 @@ -17,6 +17,8 @@ obj-$(CONFIG_DRIVER_VIDEO_PANEL_ILITEK_ILI9488) += panel-ilitek-ili9488.o
@@ -1911,7 +1911,7 @@ index b71b93af..299a3258 100644
  obj-$(CONFIG_DRIVER_VIDEO_FSL_LDB) += fsl-ldb.o
 diff --git a/drivers/video/dw_mipi_dsi2.c b/drivers/video/dw_mipi_dsi2.c
 new file mode 100644
-index 00000000..98d6dace
+index 0000000000..98d6dace3a
 --- /dev/null
 +++ b/drivers/video/dw_mipi_dsi2.c
 @@ -0,0 +1,1174 @@
@@ -3091,7 +3091,7 @@ index 00000000..98d6dace
 +MODULE_ALIAS("platform:dw-mipi-dsi2");
 diff --git a/drivers/video/panel-mnt-reform.c b/drivers/video/panel-mnt-reform.c
 new file mode 100644
-index 00000000..94e9465f
+index 0000000000..94e9465fa8
 --- /dev/null
 +++ b/drivers/video/panel-mnt-reform.c
 @@ -0,0 +1,967 @@
@@ -4063,7 +4063,7 @@ index 00000000..94e9465f
 +MODULE_DESCRIPTION("MNT Pocket Reform Display WUXGA");
 +MODULE_LICENSE("GPL v2");
 diff --git a/drivers/video/rockchip/Makefile b/drivers/video/rockchip/Makefile
-index 24df73ac..23d091c0 100644
+index 24df73ace8..23d091c07d 100644
 --- a/drivers/video/rockchip/Makefile
 +++ b/drivers/video/rockchip/Makefile
 @@ -2,3 +2,6 @@ obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP_VOP2) += rockchip_drm_vop2.o rockchip_vop2_re
@@ -4075,7 +4075,7 @@ index 24df73ac..23d091c0 100644
 +
 diff --git a/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c b/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c
 new file mode 100644
-index 00000000..1d8e3d2e
+index 0000000000..1d8e3d2e34
 --- /dev/null
 +++ b/drivers/video/rockchip/dw-mipi-dsi2-rockchip.c
 @@ -0,0 +1,538 @@
@@ -4618,7 +4618,7 @@ index 00000000..1d8e3d2e
 +
 +device_platform_driver(dw_mipi_dsi2_rockchip_driver);
 diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
-index 1b3cf91e..3f9aadb0 100644
+index 1b3cf91e65..3f9aadb0cd 100644
 --- a/drivers/video/rockchip/rockchip_drm_vop2.c
 +++ b/drivers/video/rockchip/rockchip_drm_vop2.c
 @@ -771,8 +771,11 @@ static unsigned long rk3588_calc_cru_cfg(struct vop2_video_port *vp, int id,
@@ -4657,7 +4657,7 @@ index 1b3cf91e..3f9aadb0 100644
  		}
 diff --git a/include/video/dw_mipi_dsi2.h b/include/video/dw_mipi_dsi2.h
 new file mode 100644
-index 00000000..c58650a8
+index 0000000000..c58650a8a0
 --- /dev/null
 +++ b/include/video/dw_mipi_dsi2.h
 @@ -0,0 +1,99 @@

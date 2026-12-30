@@ -1,8 +1,8 @@
-From b334eeff989097d2a3098d5b513c40dcb21c1c7e Mon Sep 17 00:00:00 2001
+From ad84fb95ae58ae460d99ad2f180aeb39eee5153d Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
  <sigrid@ftrv.se>
 Date: Sun, 13 Dec 2026 22:27:54 +0100
-Subject: [PATCH 74/76] input: usb_kbd: emulate modifier key states on
+Subject: [PATCH 69/77] input: usb_kbd: emulate modifier key states on
  keyboards with a broken boot protocol
 
 ---
@@ -10,7 +10,7 @@ Subject: [PATCH 74/76] input: usb_kbd: emulate modifier key states on
  1 file changed, 31 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/input/usb_kbd.c b/drivers/input/usb_kbd.c
-index 14a54bf3..4fd4c307 100644
+index 28a8687cfb..30eff54434 100644
 --- a/drivers/input/usb_kbd.c
 +++ b/drivers/input/usb_kbd.c
 @@ -46,12 +46,17 @@ struct usb_kbd_pdata {
@@ -39,7 +39,7 @@ index 14a54bf3..4fd4c307 100644
  	int ret, i;
  
  	ret = data->do_poll(data);
-@@ -112,11 +118,32 @@ static void usb_kbd_poll(void *arg)
+@@ -119,11 +125,32 @@ static void usb_kbd_poll(void *arg)
  
  	pr_debug("%s: new report: %016llx\n", __func__, *((volatile uint64_t *)data->new));
  
@@ -74,7 +74,7 @@ index 14a54bf3..4fd4c307 100644
  			if (usb_kbd_keycode[data->old[i]])
  				input_report_key_event(&data->input, usb_kbd_keycode[data->old[i]], 0);
  			else
-@@ -125,7 +152,8 @@ static void usb_kbd_poll(void *arg)
+@@ -132,7 +159,8 @@ static void usb_kbd_poll(void *arg)
  					 data->old[i]);
  		}
  

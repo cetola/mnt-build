@@ -1,7 +1,7 @@
-From e6fbc2ce3da1315a6e3bb465452a827ff74ffeef Mon Sep 17 00:00:00 2001
+From 79c888cda5f47fb039375aa263435a06f7efcb57 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Wed, 21 Jan 2026 16:22:55 +1100
-Subject: [PATCH 15/76] WIP: DSI1 output working on RK3588
+Subject: [PATCH 15/77] WIP: DSI1 output working on RK3588
 
 Needed to parent DCLK_VOP2_SRC to V0PLL. DSI1 output confirmed working on RK3588 with this commit.
 
@@ -11,7 +11,7 @@ Needed to parent DCLK_VOP2_SRC to V0PLL. DSI1 output confirmed working on RK3588
  1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
-index 247910d9..2517573a 100644
+index 247910d9fb..2517573a6e 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2.dts
 @@ -45,7 +45,7 @@ &dsi1 {

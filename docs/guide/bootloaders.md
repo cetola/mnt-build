@@ -15,7 +15,7 @@ The `uboot` and `barebox` commands are meant for helping you muck with the bootl
 ./mnt-build barebox status        # how far the pinned release is behind upstream, and which patches upstream lacks (--verbose lists each one)
 ```
 
-Barebox is built from an upstream release, pinned as `BAREBOX_DEFAULT_TAG` in `scripts/sysimage-config.sh`. `scripts/barebox-apply.sh` applies MNT's patches from `xtra-patches/barebox/mnt/`, then ours from `xtra-patches/barebox/local/`. The defconfig and the firmware blobs come from `configs/barebox/`. The three commands above need the checkout that `--dry-run` creates.
+Barebox is built from an upstream release, pinned as `BAREBOX_DEFAULT_TAG` in `scripts/sysimage-config.sh`. `scripts/barebox-apply.sh` applies MNT's patches from `xtra-patches/barebox/mnt/`, then ours from `xtra-patches/barebox/local/`. The defconfig and the firmware blobs come from `configs/barebox/`, and `scripts/barebox-build.sh` runs `make`. Without patches it builds plain upstream barebox, which has no image for MNT hardware. The three commands above need the checkout that `--dry-run` creates.
 
 The differences worth knowing:
 

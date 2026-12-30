@@ -1,7 +1,7 @@
-From 6e1d9d09480aa85b2fa4bc8716d9befee2156840 Mon Sep 17 00:00:00 2001
+From 16db7b10efe9b123bae54bf8c557693e4abe3591 Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Tue, 26 May 2026 14:05:03 +1000
-Subject: [PATCH 47/76] Set fbconsole rotation before setting active
+Subject: [PATCH 47/77] Set fbconsole rotation before setting active
 
 Avoids the fbconsole briefly showing up sideways before the rotation gets set. Depends on the previous commit to fix a crash that would happen when the rotation parameter is changed when the console is not yet active.
 ---
@@ -9,7 +9,7 @@ Avoids the fbconsole briefly showing up sideways before the rotation gets set. D
  1 file changed, 1 insertion(+), 2 deletions(-)
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
-index eb5ea1b7..1b9a1917 100644
+index eb5ea1b775..1b9a191748 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
 @@ -11,13 +11,12 @@ clk_set_parent b0pll pll_b0pll

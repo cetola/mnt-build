@@ -255,6 +255,7 @@ apply_barebox_bootloader() {
   UBOOT_ARTIFACT_GLOB=""
   BOOTLOADER_SOURCE_MODE="source"
   FSBL_PATCHES_SUBDIR="barebox"
+  BOOTLOADER_BUILD_SCRIPT="barebox-build.sh"
   BOOTLOADER_SHA1=""
 }
 

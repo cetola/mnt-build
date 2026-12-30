@@ -1,7 +1,7 @@
-From 04fc9c4c4ae35a4fb952879d74a69a5324612a47 Mon Sep 17 00:00:00 2001
+From 4fd1da337096d8bbc2428d3b34eb92d5d5ca1bf5 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Sun, 26 Oct 2025 00:47:44 +0200
-Subject: [PATCH 02/76] mnt-reform2-rk3588 fixups
+Subject: [PATCH 02/77] mnt-reform2-rk3588 fixups
 
 ---
  arch/arm/boards/mnt-reform2-rk3588/.gitignore |  1 +
@@ -15,13 +15,13 @@ Subject: [PATCH 02/76] mnt-reform2-rk3588 fixups
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/.gitignore b/arch/arm/boards/mnt-reform2-rk3588/.gitignore
 new file mode 100644
-index 00000000..f458f794
+index 0000000000..f458f794b5
 --- /dev/null
 +++ b/arch/arm/boards/mnt-reform2-rk3588/.gitignore
 @@ -0,0 +1 @@
 +sdram-init.bin
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
-index 8649fa6b..b65ab25c 100644
+index 8649fa6b32..b65ab25c27 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 +++ b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 @@ -10,7 +10,7 @@
@@ -34,10 +34,10 @@ index 8649fa6b..b65ab25c 100644
  	putc_ll('>');
  
 diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
-index 14ec0077..23f9b42d 100644
+index 51d14d0b88..36c9fe7b46 100644
 --- a/arch/arm/dts/Makefile
 +++ b/arch/arm/dts/Makefile
-@@ -265,6 +265,7 @@ lwl-$(CONFIG_MACH_LS1021AIOT) += fsl-ls1021a-iot.dtb.o
+@@ -278,6 +278,7 @@ lwl-$(CONFIG_MACH_LS1021AIOT) += fsl-ls1021a-iot.dtb.o
  lwl-$(CONFIG_MACH_NOVARQ_TACTICAL_1000) += novarq-tactical-1000.dtb.o
  lwl-$(CONFIG_MACH_ZEDBOARD) += zynq-zed.dtb.o
  lwl-$(CONFIG_MACH_MNT_REFORM) += imx8mq-mnt-reform2.dtb.o
@@ -47,7 +47,7 @@ index 14ec0077..23f9b42d 100644
  			       imx93-tqma9352-mba93xxla.dtb.o
 diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
 new file mode 100644
-index 00000000..824c0a82
+index 0000000000..824c0a8226
 --- /dev/null
 +++ b/arch/arm/dts/rk3588-mnt-reform2.dts
 @@ -0,0 +1,41 @@
@@ -93,7 +93,7 @@ index 00000000..824c0a82
 +	status = "disabled";
 +};
 diff --git a/images/Makefile.rockchip b/images/Makefile.rockchip
-index 707a87c2..b9271ab8 100644
+index 707a87c2c5..b9271ab83a 100644
 --- a/images/Makefile.rockchip
 +++ b/images/Makefile.rockchip
 @@ -54,3 +54,4 @@ $(call build_rockchip_image, CONFIG_MACH_RADXA_ROCK5, start_rock5t, radxa-rock5/

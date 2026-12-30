@@ -1,7 +1,7 @@
-From 579b5068a5f23ce77cefc6d6ffc084f96c8eb700 Mon Sep 17 00:00:00 2001
+From 6a7ced5ced04af4ccbc2d87bd9c91eeb33a7a641 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Wed, 21 Jan 2026 16:38:07 +1100
-Subject: [PATCH 16/76] Add script to enable fbconsole on boot
+Subject: [PATCH 16/77] Add script to enable fbconsole on boot
 
 ---
  defaultenv/defaultenv-2-base/init/fbconsole | 6 ++++++
@@ -10,7 +10,7 @@ Subject: [PATCH 16/76] Add script to enable fbconsole on boot
 
 diff --git a/defaultenv/defaultenv-2-base/init/fbconsole b/defaultenv/defaultenv-2-base/init/fbconsole
 new file mode 100644
-index 00000000..761730ca
+index 0000000000..761730ca71
 --- /dev/null
 +++ b/defaultenv/defaultenv-2-base/init/fbconsole
 @@ -0,0 +1,6 @@

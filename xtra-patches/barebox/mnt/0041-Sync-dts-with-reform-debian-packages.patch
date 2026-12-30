@@ -1,7 +1,7 @@
-From 6427aafca82d7a8a35423d174444a6449301150d Mon Sep 17 00:00:00 2001
+From 9864c6434a494f29091fbfaa90f85a35bcb7a094 Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Tue, 10 Mar 2026 14:32:06 +1100
-Subject: [PATCH 41/76] Sync dts with reform-debian-packages
+Subject: [PATCH 41/77] Sync dts with reform-debian-packages
 
 ---
  arch/arm/dts/rk3588-mnt-pocket-reform.dts | 27 +++++--
@@ -11,7 +11,7 @@ Subject: [PATCH 41/76] Sync dts with reform-debian-packages
  4 files changed, 126 insertions(+), 48 deletions(-)
 
 diff --git a/arch/arm/dts/rk3588-mnt-pocket-reform.dts b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
-index 48040a8e..12730d0b 100644
+index 48040a8e9f..12730d0bb4 100644
 --- a/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 +++ b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 @@ -48,15 +48,18 @@ analog-sound {
@@ -75,7 +75,7 @@ index 48040a8e..12730d0b 100644
  		pcie2_0_rst: pcie2-0-rst {
  			rockchip,pins = <3 RK_PD1 RK_FUNC_GPIO &pcfg_pull_none>;
 diff --git a/arch/arm/dts/rk3588-mnt-reform-next.dts b/arch/arm/dts/rk3588-mnt-reform-next.dts
-index 1a140600..25cad987 100644
+index 1a14060054..25cad987bd 100644
 --- a/arch/arm/dts/rk3588-mnt-reform-next.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform-next.dts
 @@ -61,10 +61,12 @@ backlight: backlight {
@@ -262,7 +262,7 @@ index 1a140600..25cad987 100644
  	};
  };
 diff --git a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
-index e6a9b679..84e92d94 100644
+index e6a9b679f0..84e92d948a 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 @@ -63,16 +63,18 @@ backlight: backlight {
@@ -326,7 +326,7 @@ index e6a9b679..84e92d94 100644
  		pcie2_0_rst: pcie2-0-reset {
  			rockchip,pins = <3 RK_PD1 RK_FUNC_GPIO &pcfg_pull_none>;
 diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
-index a4413ed8..196df8f9 100644
+index a4413ed841..196df8f954 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2.dts
 @@ -52,16 +52,18 @@ analog-sound {

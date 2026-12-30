@@ -1,7 +1,7 @@
-From ec933b5e51d6a33f693ba4096ac889b0f26229de Mon Sep 17 00:00:00 2001
+From 5e3387a94a5ff5b425e0bd8e0b96918a76e7a8e6 Mon Sep 17 00:00:00 2001
 From: Johannes Schauer Marin Rodrigues <josch@mister-muffin.de>
 Date: Thu, 29 Oct 2026 07:09:31 +0100
-Subject: [PATCH 72/76] Add workarounds for NetBSD
+Subject: [PATCH 67/77] Add workarounds for NetBSD
 
 ---
  .../defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd        | 8 ++++++++
@@ -10,7 +10,7 @@ Subject: [PATCH 72/76] Add workarounds for NetBSD
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd
 new file mode 100644
-index 00000000..6a5edb72
+index 0000000000..6a5edb72df
 --- /dev/null
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd
 @@ -0,0 +1,8 @@

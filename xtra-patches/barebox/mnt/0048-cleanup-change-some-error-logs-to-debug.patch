@@ -1,7 +1,7 @@
-From da7732c119c98cab42f7d38f7d68655ef148a45a Mon Sep 17 00:00:00 2001
+From e2beb8a8d1017119e71c6ce30cd5129b5d7b35ba Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Tue, 26 May 2026 16:25:14 +1000
-Subject: [PATCH 48/76] cleanup: change some error logs to debug
+Subject: [PATCH 48/77] cleanup: change some error logs to debug
 
 ---
  drivers/video/panel-mnt-reform.c           | 6 +++---
@@ -9,7 +9,7 @@ Subject: [PATCH 48/76] cleanup: change some error logs to debug
  2 files changed, 4 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/video/panel-mnt-reform.c b/drivers/video/panel-mnt-reform.c
-index 00d6db85..7ce62e0d 100644
+index 00d6db852e..7ce62e0d1a 100644
 --- a/drivers/video/panel-mnt-reform.c
 +++ b/drivers/video/panel-mnt-reform.c
 @@ -397,14 +397,14 @@ static int jdi_panel_init(struct jdi_panel *jdi)
@@ -31,7 +31,7 @@ index 00d6db85..7ce62e0d 100644
  	}
  
 diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
-index daceac23..fcb57a11 100644
+index daceac231b..fcb57a11ce 100644
 --- a/drivers/video/rockchip/rockchip_drm_vop2.c
 +++ b/drivers/video/rockchip/rockchip_drm_vop2.c
 @@ -1132,7 +1132,7 @@ static void vop2_crtc_atomic_enable(struct vop2_video_port *vp,

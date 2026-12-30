@@ -23,6 +23,9 @@ from runner import CommandRunner
 # All sysimages share one pin unless a machine conf overrides it.
 DEFAULT_SYSIMAGE = "pocket-reform-system-rk3588"
 
+# Present once xtra-patches/barebox has added MNT support.
+MNT_BOARD_MAKEFILE = "arch/arm/boards/mnt-reform2-rk3588/Makefile"
+
 
 @dataclass
 class SysimageBareboxInfo:
@@ -43,6 +46,7 @@ class BareboxManager:
         self._query_script = mnt_build_root / "scripts" / "barebox-query.sh"
         self._patches_root = mnt_build_root / "xtra-patches" / "barebox"
         self._apply_script = mnt_build_root / "scripts" / "barebox-apply.sh"
+        self._build_script = mnt_build_root / "scripts" / "barebox-build.sh"
         self._barebox_root = mnt_build_root / "barebox"
 
     def _patch_count(self) -> int:
@@ -274,17 +278,25 @@ class BareboxManager:
         build_env = {**os.environ, "MAKEFLAGS": f"-j{jobs}"}
 
         print(f"[barebox] Building {info.project} ...")
-        print("[barebox] Running build.sh (CROSS_COMPILE set internally by build.sh)")
+        started_at = time.time()
 
         with open(log_path, "w") as log_fh:
             rc = common.run_logged(
-                ["bash", "./build.sh"], str(checkout_dir), build_env, log_fh
+                ["bash", str(self._build_script), str(checkout_dir)],
+                str(checkout_dir), build_env, log_fh
             )
 
         if rc != 0:
             print(f"[barebox] Build failed (exit {rc}). "
                   f"Log: {log_path.relative_to(self.root)}", file=sys.stderr)
             return rc
+
+        if not (checkout_dir / MNT_BOARD_MAKEFILE).is_file():
+            images = sorted(p for p in (checkout_dir / "images").glob("barebox-*.img")
+                            if p.stat().st_mtime >= started_at - 1)
+            print(f"[barebox] Built upstream barebox without MNT support: "
+                  f"{len(images)} images in barebox/images/")
+            return 0
 
         artifact = self._find_artifact(checkout_dir, info.artifact)
         output_path = downloads_dir / artifact.name
@@ -386,13 +398,13 @@ class BareboxManager:
             return rc
 
         if not (checkout_dir / ".config").is_file():
-            defconfig = checkout_dir / "mnt-reform-defconfig"
-            if not defconfig.is_file():
-                print("[barebox] mnt-reform-defconfig not found in checkout",
-                      file=sys.stderr)
-                return 1
-            print("[barebox] No .config found — copying mnt-reform-defconfig ...")
-            shutil.copy2(defconfig, checkout_dir / ".config")
+            print("[barebox] No .config found — creating it ...")
+            result = subprocess.run(
+                ["bash", str(self._build_script), "--config-only", str(checkout_dir)],
+                env={**os.environ, "CROSS_COMPILE": cross_compile},
+            )
+            if result.returncode != 0:
+                return result.returncode
 
         print(f"[barebox] Running menuconfig for {info.project} ...")
         result = subprocess.run(

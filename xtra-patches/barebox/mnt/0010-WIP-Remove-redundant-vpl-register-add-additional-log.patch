@@ -1,7 +1,7 @@
-From 3cbb5976db4fcf5057ca6d2237fac4cf9fbcde5e Mon Sep 17 00:00:00 2001
+From d6fb71b7c1b321d8e2f762349577dbc654977389 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 15 Jan 2026 15:16:01 +1100
-Subject: [PATCH 10/76] WIP: Remove redundant vpl register, add additional
+Subject: [PATCH 10/77] WIP: Remove redundant vpl register, add additional
  logging
 
 ---
@@ -10,7 +10,7 @@ Subject: [PATCH 10/76] WIP: Remove redundant vpl register, add additional
  2 files changed, 13 insertions(+), 29 deletions(-)
 
 diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
-index ad5fab95..81cf0aa1 100644
+index ad5fab95ed..81cf0aa11b 100644
 --- a/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 +++ b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 @@ -1540,17 +1540,6 @@ static int samsung_mipi_dcphy_configure(struct phy *phy,
@@ -32,7 +32,7 @@ index ad5fab95..81cf0aa1 100644
  	return 0;
  }
 diff --git a/drivers/video/panel-mnt-reform.c b/drivers/video/panel-mnt-reform.c
-index 94e9465f..83d00454 100644
+index 94e9465fa8..83d004544c 100644
 --- a/drivers/video/panel-mnt-reform.c
 +++ b/drivers/video/panel-mnt-reform.c
 @@ -657,6 +657,10 @@ static int jdi_panel_enable(struct jdi_panel *jdi)

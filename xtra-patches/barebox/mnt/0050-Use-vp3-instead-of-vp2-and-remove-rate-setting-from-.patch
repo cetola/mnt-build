@@ -1,7 +1,7 @@
-From 51ffbd0b9aa3b7d690f11751db797c068c0c3598 Mon Sep 17 00:00:00 2001
+From 2eeb20810d58a0aa7e6f54a519000c7fe50f2853 Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Tue, 26 May 2026 17:20:04 +1000
-Subject: [PATCH 50/76] Use vp3 instead of vp2 and remove rate setting from
+Subject: [PATCH 50/77] Use vp3 instead of vp2 and remove rate setting from
  fbconsole script
 
 ---
@@ -10,7 +10,7 @@ Subject: [PATCH 50/76] Use vp3 instead of vp2 and remove rate setting from
  2 files changed, 5 insertions(+), 12 deletions(-)
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
-index fb749755..1788c08a 100644
+index fb749755ae..1788c08ab2 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
 @@ -1,9 +1,5 @@
@@ -24,7 +24,7 @@ index fb749755..1788c08a 100644
  # FIXME: investigate why these are not parented by default
  clk_set_parent b0pll pll_b0pll
 diff --git a/arch/arm/dts/rk3588-mnt-pocket-reform.dts b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
-index f9200669..411c58ea 100644
+index f92006695e..411c58ea23 100644
 --- a/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 +++ b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 @@ -1061,8 +1061,8 @@ mipi_panel_in: endpoint {

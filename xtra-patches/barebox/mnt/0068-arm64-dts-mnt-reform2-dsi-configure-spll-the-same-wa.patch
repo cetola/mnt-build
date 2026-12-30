@@ -1,8 +1,8 @@
-From c24375aaf9e9cc6b77fbc53b765c8398d4182a51 Mon Sep 17 00:00:00 2001
+From 32975fcccfed72503068f0d84f24606e7c8b3e3b Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
  <sigrid@ftrv.se>
 Date: Sun, 13 Dec 2026 21:38:02 +0100
-Subject: [PATCH 73/76] arm64: dts: mnt-reform2-dsi: configure spll the same
+Subject: [PATCH 68/77] arm64: dts: mnt-reform2-dsi: configure spll the same
  way as on pocket reform
 
 ---
@@ -10,7 +10,7 @@ Subject: [PATCH 73/76] arm64: dts: mnt-reform2-dsi: configure spll the same
  1 file changed, 14 insertions(+)
 
 diff --git a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
-index 84e92d94..f14431d2 100644
+index 84e92d948a..f14431d2a3 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 @@ -1134,3 +1134,17 @@ vp_out_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {

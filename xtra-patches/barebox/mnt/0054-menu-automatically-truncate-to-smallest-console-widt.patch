@@ -1,7 +1,7 @@
-From b7646bd0906e6543537b940eb116d726b22d7f5c Mon Sep 17 00:00:00 2001
+From 7f60cc9c23ec598d02749585714bde362d8cad8b Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Thu, 4 Jun 2026 15:06:14 +1000
-Subject: [PATCH 54/76] menu: automatically truncate to smallest console width
+Subject: [PATCH 54/77] menu: automatically truncate to smallest console width
  if not explicitly set
 
 ---
@@ -11,10 +11,10 @@ Subject: [PATCH 54/76] menu: automatically truncate to smallest console width
  3 files changed, 46 insertions(+), 3 deletions(-)
 
 diff --git a/common/console.c b/common/console.c
-index 0722af0a..7e769c9e 100644
+index b4ff7ca30f..347b07029f 100644
 --- a/common/console.c
 +++ b/common/console.c
-@@ -132,6 +132,22 @@ unsigned console_get_active(struct console_device *cdev)
+@@ -133,6 +133,22 @@ unsigned console_get_active(struct console_device *cdev)
  	return cdev->f_active;
  }
  
@@ -38,7 +38,7 @@ index 0722af0a..7e769c9e 100644
  {
  	struct console_device *cdev = priv;
 diff --git a/common/menu.c b/common/menu.c
-index 2eb99f18..f0fc6e73 100644
+index 2eb99f187f..f0fc6e7394 100644
 --- a/common/menu.c
 +++ b/common/menu.c
 @@ -3,6 +3,7 @@
@@ -110,7 +110,7 @@ index 2eb99f18..f0fc6e73 100644
  
  	countdown = m->auto_select;
 diff --git a/include/console.h b/include/console.h
-index 4b2893d5..d70ae632 100644
+index 6469802531..cc53d4f1ed 100644
 --- a/include/console.h
 +++ b/include/console.h
 @@ -114,6 +114,8 @@ int console_open(struct console_device *cdev, unsigned activate);

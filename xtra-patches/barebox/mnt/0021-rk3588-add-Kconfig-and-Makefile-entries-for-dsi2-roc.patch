@@ -1,7 +1,7 @@
-From 3e6ceea42dc89b59340a7a87f5626c640ff391fd Mon Sep 17 00:00:00 2001
+From 661208c06ca02cbb32e720ba9a28201fee6a4d1b Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Fri, 30 Jan 2026 17:34:09 +0100
-Subject: [PATCH 21/76] rk3588: add Kconfig and Makefile entries for
+Subject: [PATCH 21/77] rk3588: add Kconfig and Makefile entries for
  dsi2/rockchip-dsi2/mnt pocket reform panel
 
 ---
@@ -12,7 +12,7 @@ Subject: [PATCH 21/76] rk3588: add Kconfig and Makefile entries for
  4 files changed, 28 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
-index 4e1624a1..4905fb26 100644
+index 4e1624a182..4905fb26fd 100644
 --- a/drivers/video/Kconfig
 +++ b/drivers/video/Kconfig
 @@ -248,6 +248,13 @@ config DRIVER_VIDEO_PANEL_ORISETECH_OTM8009A
@@ -47,7 +47,7 @@ index 4e1624a1..4905fb26 100644
  	tristate "DRM support for FSL_LDB DPI-to-LVDS controller"
  	depends on OFTREE
 diff --git a/drivers/video/Makefile b/drivers/video/Makefile
-index 299a3258..07c9a429 100644
+index 299a32582c..07c9a42969 100644
 --- a/drivers/video/Makefile
 +++ b/drivers/video/Makefile
 @@ -15,12 +15,10 @@ obj-$(CONFIG_DRIVER_VIDEO_MIPI_DSI) += mipi_dsi.o
@@ -75,7 +75,7 @@ index 299a3258..07c9a429 100644
  obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP) += rockchip/
  obj-$(CONFIG_DRIVER_VIDEO_FSL_LDB) += fsl-ldb.o
 diff --git a/drivers/video/rockchip/Kconfig b/drivers/video/rockchip/Kconfig
-index 0364d875..f8e4da8f 100644
+index 0364d875bf..f8e4da8fd9 100644
 --- a/drivers/video/rockchip/Kconfig
 +++ b/drivers/video/rockchip/Kconfig
 @@ -34,4 +34,12 @@ config DRIVER_VIDEO_ROCKCHIP_MIPI_DSI
@@ -92,7 +92,7 @@ index 0364d875..f8e4da8f 100644
 +
  endif
 diff --git a/drivers/video/rockchip/Makefile b/drivers/video/rockchip/Makefile
-index 23d091c0..0fdd5df8 100644
+index 23d091c07d..0fdd5df8fb 100644
 --- a/drivers/video/rockchip/Makefile
 +++ b/drivers/video/rockchip/Makefile
 @@ -1,7 +1,6 @@

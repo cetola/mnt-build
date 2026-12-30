@@ -1,7 +1,7 @@
-From f623b349780df92d8d1174db3e627cb6c58ad854 Mon Sep 17 00:00:00 2001
+From c0f5a66af8ef3f39553298df937c5e07ea17fc3b Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 15 Jan 2026 16:12:12 +1100
-Subject: [PATCH 14/76] WIP: Use vp2 for mipi1, clock hacks for dclk_vop2
+Subject: [PATCH 14/77] WIP: Use vp2 for mipi1, clock hacks for dclk_vop2
 
 ---
  arch/arm/dts/rk3588-mnt-reform2.dts           |  2 +-
@@ -10,7 +10,7 @@ Subject: [PATCH 14/76] WIP: Use vp2 for mipi1, clock hacks for dclk_vop2
  3 files changed, 19 insertions(+), 84 deletions(-)
 
 diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
-index c41209d5..247910d9 100644
+index c41209d5d9..247910d9fb 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2.dts
 @@ -80,7 +80,7 @@ &mipidcphy1 {
@@ -23,7 +23,7 @@ index c41209d5..247910d9 100644
  		reg = <ROCKCHIP_VOP2_EP_MIPI1>;
  		remote-endpoint = <&dsi1_in_vp>;
 diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
-index 3f9aadb0..b87a5ca7 100644
+index 3f9aadb0cd..b87a5ca700 100644
 --- a/drivers/video/rockchip/rockchip_drm_vop2.c
 +++ b/drivers/video/rockchip/rockchip_drm_vop2.c
 @@ -1130,6 +1130,19 @@ static void vop2_crtc_atomic_enable(struct vop2_video_port *vp,
@@ -47,7 +47,7 @@ index 3f9aadb0..b87a5ca7 100644
  
  	vop2_cfg_done(vp);
 diff --git a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
-index 5f708ed1..379b7c8f 100644
+index 5f708ed10e..379b7c8f3b 100644
 --- a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
 +++ b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
 @@ -252,11 +252,13 @@ &hdmi0 {

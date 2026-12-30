@@ -1,7 +1,7 @@
-From 25e742e8f1e2285eebf60bcc8e6d7a9f93420110 Mon Sep 17 00:00:00 2001
+From 6d4d3fce8197f55f6dc4c17c3d114f279f8675b3 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Sat, 31 Jan 2026 00:29:23 +0100
-Subject: [PATCH 31/76] usb_kbd_hid: bind only to mnt reform kbd v4 and pocket
+Subject: [PATCH 31/77] usb_kbd_hid: bind only to mnt reform kbd v4 and pocket
  reform kbd v1 for now
 
 ---
@@ -9,7 +9,7 @@ Subject: [PATCH 31/76] usb_kbd_hid: bind only to mnt reform kbd v4 and pocket
  1 file changed, 14 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/input/usb_kbd_hid.c b/drivers/input/usb_kbd_hid.c
-index 857a9ab4..52c11b61 100644
+index 857a9ab4d5..52c11b61bf 100644
 --- a/drivers/input/usb_kbd_hid.c
 +++ b/drivers/input/usb_kbd_hid.c
 @@ -175,8 +175,7 @@ static int usb_kbd_probe(struct usb_device *usbdev,

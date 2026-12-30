@@ -1,7 +1,7 @@
-From b225f14e6b2bdf8aec5adbc431c15e960fac6703 Mon Sep 17 00:00:00 2001
+From 8d6bfce713175f4af6c75b259f77b486b938b11b Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Tue, 10 Feb 2026 15:11:47 +1100
-Subject: [PATCH 32/76] Clean up panel driver and add support for v1 panel
+Subject: [PATCH 32/77] Clean up panel driver and add support for v1 panel
 
 Removes unused/commented out code, and adds support for v1 panel. Needed to implement remove method as well to avoid display glitches when booting linux with v1 panel (this is unneeded for v2).
 
@@ -11,7 +11,7 @@ Display tested in barebox and linux booted from barebox with both panels.
  1 file changed, 305 insertions(+), 531 deletions(-)
 
 diff --git a/drivers/video/panel-mnt-reform.c b/drivers/video/panel-mnt-reform.c
-index 83d00454..00d6db85 100644
+index 83d004544c..00d6db852e 100644
 --- a/drivers/video/panel-mnt-reform.c
 +++ b/drivers/video/panel-mnt-reform.c
 @@ -1,4 +1,3 @@

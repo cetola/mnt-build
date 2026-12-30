@@ -1,7 +1,7 @@
-From 7a2fad067a660f80a06ae4dd6a88a32c63e6c6af Mon Sep 17 00:00:00 2001
+From 73e9b2f7a4ac33eeec56536170661a20744a9b14 Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Tue, 9 Jun 2026 16:31:16 +1000
-Subject: [PATCH 57/76] Show MNT logo at top right of display
+Subject: [PATCH 57/77] Show MNT logo at top right of display
 
 Adds a margin to the fbconsole so that the logo persists
 ---
@@ -9,7 +9,7 @@ Adds a margin to the fbconsole so that the logo persists
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
-index 18f0c269..7078ec6a 100644
+index 18f0c26924..7078ec6adb 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
 @@ -1,16 +1,21 @@

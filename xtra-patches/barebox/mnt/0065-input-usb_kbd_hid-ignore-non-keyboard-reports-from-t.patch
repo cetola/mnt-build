@@ -1,7 +1,7 @@
-From 5391f7e49bc4328080211237a8a113221de13b12 Mon Sep 17 00:00:00 2001
+From cca29caf67fc48f4054a7618fcac7c794e56e01c Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Sat, 11 Jul 2026 15:17:11 +0000
-Subject: [PATCH 70/76] input: usb_kbd_hid: ignore non-keyboard reports from
+Subject: [PATCH 65/77] input: usb_kbd_hid: ignore non-keyboard reports from
  the composite HID device
 
 This is a composite HID device: keyboard, mouse, consumer-control,
@@ -25,7 +25,7 @@ Signed-off-by: Stephano Cetola <stephano@cetola.net>
  1 file changed, 9 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/input/usb_kbd_hid.c b/drivers/input/usb_kbd_hid.c
-index d6cb98ac..658dc1db 100644
+index d6cb98ac37..658dc1dbb9 100644
 --- a/drivers/input/usb_kbd_hid.c
 +++ b/drivers/input/usb_kbd_hid.c
 @@ -110,19 +110,18 @@ static void usb_kbd_poll(void *arg)

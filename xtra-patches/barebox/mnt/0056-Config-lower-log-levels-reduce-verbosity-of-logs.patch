@@ -1,7 +1,7 @@
-From db08bcf8329f08669b4906a286390ef0e29c941f Mon Sep 17 00:00:00 2001
+From bcecb9d854d85f1539a1eea57b6cd74fbae20ffa Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Tue, 9 Jun 2026 16:25:00 +1000
-Subject: [PATCH 56/76] Config lower log levels, reduce verbosity of logs
+Subject: [PATCH 56/77] Config lower log levels, reduce verbosity of logs
 
 ---
  drivers/video/dw-hdmi-qp.c                 |  2 +-
@@ -10,7 +10,7 @@ Subject: [PATCH 56/76] Config lower log levels, reduce verbosity of logs
  3 files changed, 6 insertions(+), 11 deletions(-)
 
 diff --git a/drivers/video/dw-hdmi-qp.c b/drivers/video/dw-hdmi-qp.c
-index 74857d79..0dab12a1 100644
+index 74857d7918..0dab12a14f 100644
 --- a/drivers/video/dw-hdmi-qp.c
 +++ b/drivers/video/dw-hdmi-qp.c
 @@ -132,7 +132,7 @@ static int dw_hdmi_qp_i2c_read(struct dw_hdmi_qp *hdmi,
@@ -23,7 +23,7 @@ index 74857d79..0dab12a1 100644
  			return -EIO;
  		}
 diff --git a/drivers/video/panel-mnt-reform.c b/drivers/video/panel-mnt-reform.c
-index 7ce62e0d..fb1e73d7 100644
+index 7ce62e0d1a..fb1e73d7be 100644
 --- a/drivers/video/panel-mnt-reform.c
 +++ b/drivers/video/panel-mnt-reform.c
 @@ -614,13 +614,11 @@ static int jdi_panel_add(struct jdi_panel *jdi)
@@ -57,7 +57,7 @@ index 7ce62e0d..fb1e73d7 100644
  
  	jdi = devm_kzalloc(&dsi->dev, sizeof(*jdi), GFP_KERNEL);
 diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
-index fcb57a11..d04716ab 100644
+index fcb57a11ce..d04716ab46 100644
 --- a/drivers/video/rockchip/rockchip_drm_vop2.c
 +++ b/drivers/video/rockchip/rockchip_drm_vop2.c
 @@ -1656,12 +1656,9 @@ static int vop2_register_plane(struct vop2_video_port *vp, struct vop2_win *win)

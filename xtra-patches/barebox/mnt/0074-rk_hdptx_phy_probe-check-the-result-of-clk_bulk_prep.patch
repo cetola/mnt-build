@@ -1,0 +1,35 @@
+From 47125ad03d51e3aca849301ab12a1b4dfc3acf2e Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
+ <sigrid@ftrv.se>
+Date: Tue, 29 Dec 2026 20:54:42 +0100
+Subject: [PATCH 74/77] rk_hdptx_phy_probe: check the result of
+ clk_bulk_prepare_enable
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Signed-off-by: Sigrid Solveig Haflínudóttir <sigrid@ftrv.se>
+---
+ drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+index 5e6275d581..8c28837c43 100644
+--- a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
++++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
+@@ -1102,7 +1102,11 @@ static int rk_hdptx_phy_probe(struct device *dev)
+ 
+ 	hdptx->nr_clks = ret;
+ 
+-	clk_bulk_prepare_enable(hdptx->nr_clks, hdptx->clks);
++	ret = clk_bulk_prepare_enable(hdptx->nr_clks, hdptx->clks);
++	if (ret < 0) {
++		clk_bulk_put_all(hdptx->nr_clks, hdptx->clks);
++		return dev_err_probe(dev, ret, "Failed to enable clocks\n");
++	}
+ 
+ 	hdptx->regmap = regmap_init_mmio(dev, regs,
+ 					      &rk_hdptx_phy_regmap_config);
+-- 
+2.55.0
+

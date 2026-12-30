@@ -1,7 +1,7 @@
-From be6eb3876320d6bc5283fe62f93f1b5936509c6b Mon Sep 17 00:00:00 2001
+From e5a5586ce60d3e5845d54ddedf6fac753d269ab3 Mon Sep 17 00:00:00 2001
 From: Johannes Schauer Marin Rodrigues <josch@mister-muffin.de>
 Date: Mon, 22 Jun 2026 09:58:47 +0200
-Subject: [PATCH 65/76] add
+Subject: [PATCH 60/77] add
  arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/model
 
 Init script which creates /proc/device-tree/chosen/mntre,barebox-model
@@ -15,7 +15,7 @@ Thanks: Ahmad Fatoum <a.fatoum@pengutronix.de>
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/model b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/model
 new file mode 100644
-index 00000000..4f25e9aa
+index 0000000000..4f25e9aaa8
 --- /dev/null
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/model
 @@ -0,0 +1,3 @@

@@ -1,0 +1,34 @@
+From 339dee237c005330b99b1fd4748cf3199d756269 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
+ <sigrid@ftrv.se>
+Date: Wed, 16 Dec 2026 18:26:02 +0100
+Subject: [PATCH 72/77] mnt reform, rk3588: fixup-netbsd: use built-in panel
+ for the console
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Signed-off-by: Sigrid Solveig Haflínudóttir <sigrid@ftrv.se>
+---
+ .../defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd       | 9 +++------
+ 1 file changed, 3 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd
+index 6a5edb72df..c939dd934a 100644
+--- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd
++++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/bin/fixup-netbsd
+@@ -1,8 +1,5 @@
+ #!/bin/sh
+ 
+-# to get output on serial
+-fb0.register_simplefb=enabled
+-# disable usb for netbsd to make it not run into this traceback:
+-# https://gnats.netbsd.org/60895
+-of_property -f -s /usb@fc000000 status disabled
+-of_property -f -s /usb@fc400000 status disabled
++# to get output on the panel
++fb0.register_simplefb=disabled
++of_property -f -s /display-subsystem status disabled
+-- 
+2.55.0
+

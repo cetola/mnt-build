@@ -1,14 +1,14 @@
-From 21f87be89aa8b46e5b1af8ac9a6e956986ba207d Mon Sep 17 00:00:00 2001
+From 5ffa114d651d70a4e19a5b12e744e71cb3e4647d Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Fri, 30 Jan 2026 22:55:57 +0100
-Subject: [PATCH 23/76] spll init: only do it in EL3, otherwise hang
+Subject: [PATCH 23/77] spll init: only do it in EL3, otherwise hang
 
 ---
  arch/arm/boards/mnt-reform2-rk3588/lowlevel.c | 29 +++++++++++++------
  1 file changed, 20 insertions(+), 9 deletions(-)
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
-index 1a9414a9..909fa109 100644
+index 1a9414a941..909fa109a3 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 +++ b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 @@ -49,14 +49,17 @@ extern char __dtb_rk3588_mnt_reform2_start[];

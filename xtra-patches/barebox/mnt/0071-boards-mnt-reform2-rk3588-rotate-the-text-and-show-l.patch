@@ -1,8 +1,8 @@
-From 343a64a1a20dda6ef370512968311081ceba083e Mon Sep 17 00:00:00 2001
+From 1b91ed4950b71f1a20a17cf58b454f63058888af Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Sigrid=20Solveig=20Hafl=C3=ADnud=C3=B3ttir?=
  <sigrid@ftrv.se>
 Date: Mon, 14 Dec 2026 01:59:55 +0100
-Subject: [PATCH 76/76] boards: mnt-reform2-rk3588: rotate the text and show
+Subject: [PATCH 71/77] boards: mnt-reform2-rk3588: rotate the text and show
  logo only on pocket
 
 ---
@@ -10,7 +10,7 @@ Subject: [PATCH 76/76] boards: mnt-reform2-rk3588: rotate the text and show
  1 file changed, 8 insertions(+), 8 deletions(-)
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
-index 5f4360e8..7796b791 100644
+index 5f4360e806..7796b791bc 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
 +++ b/arch/arm/boards/mnt-reform2-rk3588/defaultenv-mnt-reform2-rk3588/init/fbconsole
 @@ -5,17 +5,17 @@ clk_set_parent b0pll pll_b0pll

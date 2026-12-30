@@ -1,7 +1,7 @@
-From 372a374f33fc19598e4a753199db6f652e74332b Mon Sep 17 00:00:00 2001
+From 2ff45a16ce3de0c488cd0c1082f7d7f6fee5273d Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Sun, 26 Oct 2025 01:15:01 +0200
-Subject: [PATCH 04/76] Rebase subset of rk3588 hdmi patches by sascha
+Subject: [PATCH 04/77] Rebase subset of rk3588 hdmi patches by sascha
  hauer/pengutronix
 
 This patch contains a subset from:
@@ -55,7 +55,7 @@ Signed-off-by: Sascha Hauer <s.hauer@pengutronix.de>
  create mode 100644 include/video/dw_hdmi_qp.h
 
 diff --git a/drivers/phy/rockchip/Kconfig b/drivers/phy/rockchip/Kconfig
-index 1d9f02b4..f5b1a9b1 100644
+index 1d9f02b434..f5b1a9b1cf 100644
 --- a/drivers/phy/rockchip/Kconfig
 +++ b/drivers/phy/rockchip/Kconfig
 @@ -22,6 +22,14 @@ config PHY_ROCKCHIP_NANENG_COMBO_PHY
@@ -74,7 +74,7 @@ index 1d9f02b4..f5b1a9b1 100644
  	bool "Rockchip Snps PCIe3 PHY Driver"
  	depends on ARCH_ROCKCHIP || COMPILE_TEST
 diff --git a/drivers/phy/rockchip/Makefile b/drivers/phy/rockchip/Makefile
-index 4a2173fd..098b7d17 100644
+index 4a2173fd69..098b7d1792 100644
 --- a/drivers/phy/rockchip/Makefile
 +++ b/drivers/phy/rockchip/Makefile
 @@ -2,5 +2,6 @@
@@ -86,7 +86,7 @@ index 4a2173fd..098b7d17 100644
  obj-$(CONFIG_PHY_ROCKCHIP_USBDP) += phy-rockchip-usbdp.o
 diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
 new file mode 100644
-index 00000000..fd8b3ca5
+index 0000000000..fd8b3ca559
 --- /dev/null
 +++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
 @@ -0,0 +1,969 @@
@@ -1060,7 +1060,7 @@ index 00000000..fd8b3ca5
 +MODULE_DESCRIPTION("Samsung HDMI/eDP Transmitter Combo PHY Driver");
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
-index c9dc7658..4e1624a1 100644
+index c9dc765894..4e1624a182 100644
 --- a/drivers/video/Kconfig
 +++ b/drivers/video/Kconfig
 @@ -287,4 +287,13 @@ config DRIVER_VIDEO_FSL_LDB
@@ -1078,7 +1078,7 @@ index c9dc7658..4e1624a1 100644
 +
  endif
 diff --git a/drivers/video/Makefile b/drivers/video/Makefile
-index ff03c63f..b71b93af 100644
+index ff03c63fa2..b71b93af4d 100644
 --- a/drivers/video/Makefile
 +++ b/drivers/video/Makefile
 @@ -37,6 +37,7 @@ obj-$(CONFIG_DRIVER_VIDEO_EFI_GOP) += efi_gop.o
@@ -1091,7 +1091,7 @@ index ff03c63f..b71b93af 100644
  obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP) += rockchip/
 diff --git a/drivers/video/dw-hdmi-qp.c b/drivers/video/dw-hdmi-qp.c
 new file mode 100644
-index 00000000..4a53b14c
+index 0000000000..4a53b14c61
 --- /dev/null
 +++ b/drivers/video/dw-hdmi-qp.c
 @@ -0,0 +1,470 @@
@@ -1567,7 +1567,7 @@ index 00000000..4a53b14c
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/video/dw-hdmi-qp.h b/drivers/video/dw-hdmi-qp.h
 new file mode 100644
-index 00000000..2115b8ef
+index 0000000000..2115b8ef0b
 --- /dev/null
 +++ b/drivers/video/dw-hdmi-qp.h
 @@ -0,0 +1,834 @@
@@ -2406,7 +2406,7 @@ index 00000000..2115b8ef
 +
 +#endif /* __DW_HDMI_QP_H__ */
 diff --git a/drivers/video/rockchip/Kconfig b/drivers/video/rockchip/Kconfig
-index 3453be7a..0364d875 100644
+index 3453be7a7d..0364d875bf 100644
 --- a/drivers/video/rockchip/Kconfig
 +++ b/drivers/video/rockchip/Kconfig
 @@ -14,6 +14,17 @@ config DRIVER_VIDEO_ROCKCHIP_HDMI
@@ -2428,7 +2428,7 @@ index 3453be7a..0364d875 100644
  config DRIVER_VIDEO_ROCKCHIP_MIPI_DSI
          bool "Rockchip MIPI-DSI driver"
 diff --git a/drivers/video/rockchip/Makefile b/drivers/video/rockchip/Makefile
-index b7b6267c..24df73ac 100644
+index b7b6267c1d..24df73ace8 100644
 --- a/drivers/video/rockchip/Makefile
 +++ b/drivers/video/rockchip/Makefile
 @@ -1,3 +1,4 @@
@@ -2438,7 +2438,7 @@ index b7b6267c..24df73ac 100644
 +obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP_HDMI_QP) += dw_hdmi_qp-rockchip.o
 diff --git a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 new file mode 100644
-index 00000000..1c337c30
+index 0000000000..1c337c30c1
 --- /dev/null
 +++ b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 @@ -0,0 +1,231 @@
@@ -2674,7 +2674,7 @@ index 00000000..1c337c30
 +};
 +device_platform_driver(dw_hdmi_qp_rockchip_driver);
 diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
-index fd3493c0..7593189e 100644
+index fd3493c0a8..7593189e3a 100644
 --- a/drivers/video/rockchip/rockchip_drm_vop2.c
 +++ b/drivers/video/rockchip/rockchip_drm_vop2.c
 @@ -864,7 +864,7 @@ static unsigned long rk3588_set_intf_mux(struct vop2_video_port *vp, int id, u32
@@ -2688,7 +2688,7 @@ index fd3493c0..7593189e 100644
  	clock = rk3588_calc_cru_cfg(vp, id, &dclk_core_div, &dclk_out_div,
 diff --git a/include/video/dw_hdmi_qp.h b/include/video/dw_hdmi_qp.h
 new file mode 100644
-index 00000000..78c28b75
+index 0000000000..78c28b75af
 --- /dev/null
 +++ b/include/video/dw_hdmi_qp.h
 @@ -0,0 +1,32 @@

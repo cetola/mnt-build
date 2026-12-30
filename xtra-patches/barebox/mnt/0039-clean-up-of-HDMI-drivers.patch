@@ -1,7 +1,7 @@
-From 0260b0b7a6a6ed8802ce24ec0e0df912eeeb8d74 Mon Sep 17 00:00:00 2001
+From a7b544d6ccf53577daa626a6c318ba52dbf15934 Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Wed, 25 Feb 2026 14:15:00 +1100
-Subject: [PATCH 39/76] clean up of HDMI drivers
+Subject: [PATCH 39/77] clean up of HDMI drivers
 
 removes unused/commented out code/log statements, changed various logs back to dev_dbg, formatting
 ---
@@ -13,7 +13,7 @@ removes unused/commented out code/log statements, changed various logs back to d
  create mode 160000 rkbin
 
 diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
-index ee024382..2ff097a2 100644
+index ee02438269..2ff097a262 100644
 --- a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
 +++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
 @@ -279,7 +279,6 @@ struct rk_hdptx_phy_cfg {
@@ -141,7 +141,7 @@ index ee024382..2ff097a2 100644
  coredevice_platform_driver(rockchip_usb2phy_driver);
  
 diff --git a/drivers/video/dw-hdmi-qp.c b/drivers/video/dw-hdmi-qp.c
-index dee0636c..74857d79 100644
+index dee0636ca1..74857d7918 100644
 --- a/drivers/video/dw-hdmi-qp.c
 +++ b/drivers/video/dw-hdmi-qp.c
 @@ -332,19 +332,6 @@ static void dw_hdmi_qp_init_hw(struct dw_hdmi_qp *hdmi)
@@ -186,7 +186,7 @@ index dee0636c..74857d79 100644
  	modes = xzalloc(sizeof(*modes) * timings->num_modes);
  
 diff --git a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
-index f212c89c..fa6397b5 100644
+index f212c89cbd..fa6397b537 100644
 --- a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 +++ b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 @@ -255,21 +255,21 @@ static int dw_hdmi_qp_rockchip_probe(struct device *dev)
@@ -226,7 +226,7 @@ index f212c89c..fa6397b5 100644
  	if (IS_ERR(hdmi->hdmi)) {
 diff --git a/rkbin b/rkbin
 new file mode 160000
-index 00000000..74213af1
+index 0000000000..74213af1e9
 --- /dev/null
 +++ b/rkbin
 @@ -0,0 +1 @@

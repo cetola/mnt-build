@@ -1,7 +1,7 @@
-From 87cf0656d38b90ea0f3e93ef8d909d84df0aab9f Mon Sep 17 00:00:00 2001
+From 0b56a8b912a1b72c2d0adb7b1745d0d9fc62b108 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Fri, 23 Jan 2026 22:12:54 +0100
-Subject: [PATCH 17/76] a quick (hacky) USB HID keyboard driver
+Subject: [PATCH 17/77] a quick (hacky) USB HID keyboard driver
 
 ---
  drivers/input/Kconfig       |   9 ++
@@ -11,7 +11,7 @@ Subject: [PATCH 17/76] a quick (hacky) USB HID keyboard driver
  create mode 100644 drivers/input/usb_kbd_hid.c
 
 diff --git a/drivers/input/Kconfig b/drivers/input/Kconfig
-index fc4198b5..b62d3e79 100644
+index fc4198b556..b62d3e7943 100644
 --- a/drivers/input/Kconfig
 +++ b/drivers/input/Kconfig
 @@ -76,6 +76,15 @@ config KEYBOARD_USB
@@ -31,7 +31,7 @@ index fc4198b5..b62d3e79 100644
  	bool "Special keys handler"
  	select POLLER
 diff --git a/drivers/input/Makefile b/drivers/input/Makefile
-index 703b78b9..ac34f1db 100644
+index 703b78b972..ac34f1dba4 100644
 --- a/drivers/input/Makefile
 +++ b/drivers/input/Makefile
 @@ -2,6 +2,7 @@
@@ -44,7 +44,7 @@ index 703b78b9..ac34f1db 100644
  obj-$(CONFIG_KEYBOARD_IMX_KEYPAD) += imx_keypad.o
 diff --git a/drivers/input/usb_kbd_hid.c b/drivers/input/usb_kbd_hid.c
 new file mode 100644
-index 00000000..4e60d211
+index 0000000000..4e60d211eb
 --- /dev/null
 +++ b/drivers/input/usb_kbd_hid.c
 @@ -0,0 +1,263 @@

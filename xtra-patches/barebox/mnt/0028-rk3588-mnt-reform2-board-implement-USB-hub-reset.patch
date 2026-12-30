@@ -1,14 +1,14 @@
-From e18c86c9eb249aa1406154b7fa1dec7ce28dc972 Mon Sep 17 00:00:00 2001
+From 1bc477d4ac0a38571af47cf40a1fbb3b83d92893 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Sat, 31 Jan 2026 00:19:24 +0100
-Subject: [PATCH 28/76] rk3588-mnt-reform2: board: implement USB hub reset
+Subject: [PATCH 28/77] rk3588-mnt-reform2: board: implement USB hub reset
 
 ---
  arch/arm/boards/mnt-reform2-rk3588/board.c | 10 ++++++++++
  1 file changed, 10 insertions(+)
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/board.c b/arch/arm/boards/mnt-reform2-rk3588/board.c
-index 8bf32e67..8567253f 100644
+index 8bf32e6796..8567253fcd 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/board.c
 +++ b/arch/arm/boards/mnt-reform2-rk3588/board.c
 @@ -4,12 +4,16 @@

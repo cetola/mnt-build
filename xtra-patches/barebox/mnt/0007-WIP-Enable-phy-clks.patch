@@ -1,14 +1,14 @@
-From e0903f44b86b450c752e1869f6e549e32cc19a3d Mon Sep 17 00:00:00 2001
+From a255af360dbd459b3347800d8ceca458edd6694e Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 15 Jan 2026 15:00:38 +1100
-Subject: [PATCH 07/76] WIP: Enable phy clks
+Subject: [PATCH 07/77] WIP: Enable phy clks
 
 ---
  .../phy/rockchip/phy-rockchip-samsung-dcphy.c    | 16 +++++++++++++++-
  1 file changed, 15 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
-index 742196ec..ad5fab95 100644
+index 742196ec6b..ad5fab95ed 100644
 --- a/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 +++ b/drivers/phy/rockchip/phy-rockchip-samsung-dcphy.c
 @@ -1392,6 +1392,21 @@ static int samsung_mipi_dphy_power_on(struct samsung_mipi_dcphy *samsung)

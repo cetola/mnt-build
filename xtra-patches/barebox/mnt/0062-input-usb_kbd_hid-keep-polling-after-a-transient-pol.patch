@@ -1,7 +1,7 @@
-From b20f702e625534394ece2d64ad30c55f408c58a6 Mon Sep 17 00:00:00 2001
+From f3ed6b36bb4f8b0e14fc1759532629fac222d5f8 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Thu, 9 Jul 2026 22:48:40 +0000
-Subject: [PATCH 67/76] input: usb_kbd_hid: keep polling after a transient poll
+Subject: [PATCH 62/77] input: usb_kbd_hid: keep polling after a transient poll
  error
 
 usb_kbd_poll() returned early on any poll error other than -EAGAIN.
@@ -21,7 +21,7 @@ Signed-off-by: Stephano Cetola <stephano@cetola.net>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/drivers/input/usb_kbd_hid.c b/drivers/input/usb_kbd_hid.c
-index 5b41be4d..5e4fa193 100644
+index 5b41be4dc8..5e4fa19341 100644
 --- a/drivers/input/usb_kbd_hid.c
 +++ b/drivers/input/usb_kbd_hid.c
 @@ -108,7 +108,7 @@ static void usb_kbd_poll(void *arg)

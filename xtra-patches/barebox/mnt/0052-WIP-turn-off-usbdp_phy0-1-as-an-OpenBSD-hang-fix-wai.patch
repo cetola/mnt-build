@@ -1,7 +1,7 @@
-From 61359b4122ad967ecdb53e7d0743b59d0cbd54dc Mon Sep 17 00:00:00 2001
+From 00f8035565ce7b707b7271a113d0bb8c68932dd3 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Wed, 27 May 2026 00:24:45 +0200
-Subject: [PATCH 52/76] WIP: turn off usbdp_phy0/1 as an OpenBSD hang fix
+Subject: [PATCH 52/77] WIP: turn off usbdp_phy0/1 as an OpenBSD hang fix
  (waiting for better solution)
 
 ---
@@ -9,7 +9,7 @@ Subject: [PATCH 52/76] WIP: turn off usbdp_phy0/1 as an OpenBSD hang fix
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/arch/arm/dts/rk3588-mnt-pocket-reform.dts b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
-index 411c58ea..6a211a44 100644
+index 411c58ea23..6a211a44b1 100644
 --- a/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 +++ b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 @@ -987,7 +987,7 @@ &usb_host1_ohci {

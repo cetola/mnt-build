@@ -1,7 +1,7 @@
-From 49f3e1a029a3026c575fe1c7bfc48101aa21b622 Mon Sep 17 00:00:00 2001
+From e820807c391e22adb72408f23d54be3342faa203 Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Thu, 14 May 2026 17:11:40 +1000
-Subject: [PATCH 42/76] cleanup: remove unnecessary logging
+Subject: [PATCH 42/77] cleanup: remove unnecessary logging
 
 ---
  drivers/video/rockchip/dw_hdmi_qp-rockchip.c | 2 --
@@ -9,7 +9,7 @@ Subject: [PATCH 42/76] cleanup: remove unnecessary logging
  2 files changed, 7 deletions(-)
 
 diff --git a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
-index fa6397b5..2402bb3e 100644
+index fa6397b537..2402bb3ef4 100644
 --- a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 +++ b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 @@ -64,8 +64,6 @@ static int dw_hdmi_qp_rk3588_mode_set(struct dw_hdmi_qp *dw_hdmi, void *data,
@@ -22,7 +22,7 @@ index fa6397b5..2402bb3e 100644
  	gpiod_set_value(hdmi->enable_gpio, 1);
  
 diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
-index b87a5ca7..daceac23 100644
+index b87a5ca700..daceac231b 100644
 --- a/drivers/video/rockchip/rockchip_drm_vop2.c
 +++ b/drivers/video/rockchip/rockchip_drm_vop2.c
 @@ -771,11 +771,8 @@ static unsigned long rk3588_calc_cru_cfg(struct vop2_video_port *vp, int id,

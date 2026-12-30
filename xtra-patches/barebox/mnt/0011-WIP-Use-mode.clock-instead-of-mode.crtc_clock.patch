@@ -1,14 +1,14 @@
-From cd1b2055660b30f3276e7a937f0ae45093e44713 Mon Sep 17 00:00:00 2001
+From 8fb1f5718ba22d220696eff08c3248f829cbd969 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 15 Jan 2026 15:16:28 +1100
-Subject: [PATCH 11/76] WIP: Use mode.clock instead of mode.crtc_clock
+Subject: [PATCH 11/77] WIP: Use mode.clock instead of mode.crtc_clock
 
 ---
  drivers/video/dw_mipi_dsi2.c | 4 ++--
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/video/dw_mipi_dsi2.c b/drivers/video/dw_mipi_dsi2.c
-index 824443e5..88b6e946 100644
+index 824443e56d..88b6e94649 100644
 --- a/drivers/video/dw_mipi_dsi2.c
 +++ b/drivers/video/dw_mipi_dsi2.c
 @@ -380,7 +380,7 @@ static void dw_mipi_dsi2_phy_ratio_cfg(struct dw_mipi_dsi2 *dsi2)

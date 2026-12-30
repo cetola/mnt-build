@@ -1,7 +1,7 @@
-From 3b201a92781e4cff90792303b6ca7bc4629933c3 Mon Sep 17 00:00:00 2001
+From cbba49c13d47b4c5815cee59a04f4588cb89dfed Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 12 Feb 2026 16:03:39 +1100
-Subject: [PATCH 35/76] Fix up phy/rockchip/Kconfig and update default config
+Subject: [PATCH 35/77] Fix up phy/rockchip/Kconfig and update default config
 
 ---
  drivers/phy/rockchip/Kconfig  | 8 ++++++++
@@ -9,7 +9,7 @@ Subject: [PATCH 35/76] Fix up phy/rockchip/Kconfig and update default config
  2 files changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/phy/rockchip/Kconfig b/drivers/phy/rockchip/Kconfig
-index f5b1a9b1..22244857 100644
+index f5b1a9b1cf..2224485749 100644
 --- a/drivers/phy/rockchip/Kconfig
 +++ b/drivers/phy/rockchip/Kconfig
 @@ -21,6 +21,14 @@ config PHY_ROCKCHIP_NANENG_COMBO_PHY
@@ -28,7 +28,7 @@ index f5b1a9b1..22244857 100644
  config PHY_ROCKCHIP_SAMSUNG_HDPTX
  	tristate "Rockchip Samsung HDMI/eDP Combo PHY driver"
 diff --git a/drivers/phy/rockchip/Makefile b/drivers/phy/rockchip/Makefile
-index 37d17077..1b630edd 100644
+index 37d17077d5..1b630edd8c 100644
 --- a/drivers/phy/rockchip/Makefile
 +++ b/drivers/phy/rockchip/Makefile
 @@ -2,8 +2,7 @@

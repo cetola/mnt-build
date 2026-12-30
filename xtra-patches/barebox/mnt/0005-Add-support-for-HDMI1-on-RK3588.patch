@@ -1,7 +1,7 @@
-From 872bc6170526a17836cef87343fd9147b53e4a34 Mon Sep 17 00:00:00 2001
+From c3d3c2f44fcc25c2f6a121a3d58039169ac2aa99 Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Sun, 26 Oct 2025 13:32:14 +0100
-Subject: [PATCH 05/76] Add support for HDMI1 on RK3588
+Subject: [PATCH 05/77] Add support for HDMI1 on RK3588
 
 HACKS: WIP with some hardcoded stuff, trying to get HDMI to work
 
@@ -46,7 +46,7 @@ Adapted from:
  5 files changed, 1255 insertions(+), 130 deletions(-)
 
 diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
-index fd8b3ca5..ee024382 100644
+index fd8b3ca559..ee02438269 100644
 --- a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
 +++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
 @@ -23,6 +23,8 @@
@@ -474,7 +474,7 @@ index fd8b3ca5..ee024382 100644
  };
  
 diff --git a/drivers/video/dw-hdmi-qp.c b/drivers/video/dw-hdmi-qp.c
-index 4a53b14c..dee0636c 100644
+index 4a53b14c61..dee0636ca1 100644
 --- a/drivers/video/dw-hdmi-qp.c
 +++ b/drivers/video/dw-hdmi-qp.c
 @@ -332,6 +332,19 @@ static void dw_hdmi_qp_init_hw(struct dw_hdmi_qp *hdmi)
@@ -528,7 +528,7 @@ index 4a53b14c..dee0636c 100644
  
  		if (valid) {
 diff --git a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
-index 1c337c30..eea7270d 100644
+index 1c337c30c1..eea7270d1e 100644
 --- a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 +++ b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 @@ -27,17 +27,22 @@
@@ -680,7 +680,7 @@ index 1c337c30..eea7270d 100644
  	if (IS_ERR(hdmi->hdmi)) {
  		ret = PTR_ERR(hdmi->hdmi);
 diff --git a/drivers/video/rockchip/rockchip_drm_vop2.c b/drivers/video/rockchip/rockchip_drm_vop2.c
-index 7593189e..1b3cf91e 100644
+index 7593189e3a..1b3cf91e65 100644
 --- a/drivers/video/rockchip/rockchip_drm_vop2.c
 +++ b/drivers/video/rockchip/rockchip_drm_vop2.c
 @@ -4,6 +4,8 @@
@@ -836,7 +836,7 @@ index 7593189e..1b3cf91e 100644
  	if (ret)
  		return ret;
 diff --git a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
-index 9052e0d5..5f708ed1 100644
+index 9052e0d549..5f708ed10e 100644
 --- a/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
 +++ b/dts/src/arm64/rockchip/rk3588-mnt-reform2.dts
 @@ -2,6 +2,7 @@

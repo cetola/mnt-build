@@ -1,7 +1,7 @@
-From c7c3f01ee87a23f852197100d03785c6c120b385 Mon Sep 17 00:00:00 2001
+From bc990553a1790c2d8a70d3e9f4bff82a7fa08175 Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Tue, 24 Feb 2026 16:49:29 +1100
-Subject: [PATCH 38/76] fixup: use HDMI device address to determine port
+Subject: [PATCH 38/77] fixup: use HDMI device address to determine port
 
 Based on the linux kernel's version of the dw_mipi_qp-rockchip driver.
 ---
@@ -9,7 +9,7 @@ Based on the linux kernel's version of the dw_mipi_qp-rockchip driver.
  1 file changed, 43 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
-index eea7270d..f212c89c 100644
+index eea7270d1e..f212c89cbd 100644
 --- a/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 +++ b/drivers/video/rockchip/dw_hdmi_qp-rockchip.c
 @@ -47,6 +47,8 @@

@@ -1,7 +1,7 @@
-From 28c330ff36e64eb3a605febe628530606b470669 Mon Sep 17 00:00:00 2001
+From 70314428c59bf0052841dbf12e435be6aa621e2a Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Sat, 11 Jul 2026 15:16:52 +0000
-Subject: [PATCH 69/76] input: usb_kbd_hid: treat -ETIMEDOUT like -EAGAIN
+Subject: [PATCH 64/77] input: usb_kbd_hid: treat -ETIMEDOUT like -EAGAIN
  during steady-state polling
 
 usb_kbd_poll() called usb_kbd_release_all_keys() for any negative
@@ -23,7 +23,7 @@ Signed-off-by: Stephano Cetola <stephano@cetola.net>
  1 file changed, 3 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/input/usb_kbd_hid.c b/drivers/input/usb_kbd_hid.c
-index 93b55bf7..d6cb98ac 100644
+index 93b55bf72f..d6cb98ac37 100644
 --- a/drivers/input/usb_kbd_hid.c
 +++ b/drivers/input/usb_kbd_hid.c
 @@ -100,12 +100,11 @@ static void usb_kbd_poll(void *arg)

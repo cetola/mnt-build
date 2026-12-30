@@ -1,7 +1,7 @@
-From 96d71b99853a3fdd003e3a767f169d3ea1b04afb Mon Sep 17 00:00:00 2001
+From a2baef9a849f1458d946991fdeaedc4b4b0e15c9 Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Tue, 17 Feb 2026 17:38:40 +1100
-Subject: [PATCH 36/76] WIP: Add board config/image targets for each dtb
+Subject: [PATCH 36/77] WIP: Add board config/image targets for each dtb
 
 ---
  arch/arm/boards/mnt-reform2-rk3588/board.c    |   27 +
@@ -18,7 +18,7 @@ Subject: [PATCH 36/76] WIP: Add board config/image targets for each dtb
  create mode 100644 arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/board.c b/arch/arm/boards/mnt-reform2-rk3588/board.c
-index 8567253f..5b32e107 100644
+index 8567253fcd..5b32e107cd 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/board.c
 +++ b/arch/arm/boards/mnt-reform2-rk3588/board.c
 @@ -49,11 +49,38 @@ static const struct reform2_model reform2_rk3588 = {
@@ -61,7 +61,7 @@ index 8567253f..5b32e107 100644
  };
  
 diff --git a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
-index 909fa109..bc70d49b 100644
+index 909fa109a3..bc70d49bfa 100644
 --- a/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 +++ b/arch/arm/boards/mnt-reform2-rk3588/lowlevel.c
 @@ -8,8 +8,6 @@
@@ -118,10 +118,10 @@ index 909fa109..bc70d49b 100644
 +
 +
 diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
-index 23f9b42d..51ba5386 100644
+index 36c9fe7b46..f3e7c01722 100644
 --- a/arch/arm/dts/Makefile
 +++ b/arch/arm/dts/Makefile
-@@ -265,7 +265,11 @@ lwl-$(CONFIG_MACH_LS1021AIOT) += fsl-ls1021a-iot.dtb.o
+@@ -278,7 +278,11 @@ lwl-$(CONFIG_MACH_LS1021AIOT) += fsl-ls1021a-iot.dtb.o
  lwl-$(CONFIG_MACH_NOVARQ_TACTICAL_1000) += novarq-tactical-1000.dtb.o
  lwl-$(CONFIG_MACH_ZEDBOARD) += zynq-zed.dtb.o
  lwl-$(CONFIG_MACH_MNT_REFORM) += imx8mq-mnt-reform2.dtb.o
@@ -136,7 +136,7 @@ index 23f9b42d..51ba5386 100644
  			       imx93-tqma9352-mba93xxla.dtb.o
 diff --git a/arch/arm/dts/rk3588-mnt-pocket-reform.dts b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 new file mode 100644
-index 00000000..3fc12b32
+index 0000000000..3fc12b3269
 --- /dev/null
 +++ b/arch/arm/dts/rk3588-mnt-pocket-reform.dts
 @@ -0,0 +1,1073 @@
@@ -1215,7 +1215,7 @@ index 00000000..3fc12b32
 +};
 diff --git a/arch/arm/dts/rk3588-mnt-reform-next.dts b/arch/arm/dts/rk3588-mnt-reform-next.dts
 new file mode 100644
-index 00000000..6c619db2
+index 0000000000..6c619db2a9
 --- /dev/null
 +++ b/arch/arm/dts/rk3588-mnt-reform-next.dts
 @@ -0,0 +1,1060 @@
@@ -2281,7 +2281,7 @@ index 00000000..6c619db2
 +};
 diff --git a/arch/arm/dts/rk3588-mnt-reform2-dsi.dts b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 new file mode 100644
-index 00000000..0548dcc5
+index 0000000000..0548dcc596
 --- /dev/null
 +++ b/arch/arm/dts/rk3588-mnt-reform2-dsi.dts
 @@ -0,0 +1,1121 @@
@@ -3407,7 +3407,7 @@ index 00000000..0548dcc5
 +	};
 +};
 diff --git a/arch/arm/dts/rk3588-mnt-reform2.dts b/arch/arm/dts/rk3588-mnt-reform2.dts
-index 3273aceb..e165e50a 100644
+index 3273aceb0f..e165e50aee 100644
 --- a/arch/arm/dts/rk3588-mnt-reform2.dts
 +++ b/arch/arm/dts/rk3588-mnt-reform2.dts
 @@ -7,80 +7,1043 @@
@@ -4505,7 +4505,7 @@ index 3273aceb..e165e50a 100644
  	};
  };
 diff --git a/images/Makefile.rockchip b/images/Makefile.rockchip
-index b9271ab8..c3a1765f 100644
+index b9271ab83a..c3a1765fe3 100644
 --- a/images/Makefile.rockchip
 +++ b/images/Makefile.rockchip
 @@ -55,3 +55,6 @@ $(call build_rockchip_image, CONFIG_MACH_RADXA_CM3, start_radxa_cm3_io, radxa-cm

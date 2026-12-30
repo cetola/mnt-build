@@ -341,6 +341,8 @@ fsbl_apply_xtra_patches() {
   local subdir="${FSBL_PATCHES_SUBDIR:-u-boot}"
   if [[ "$subdir" == barebox ]]; then
     bash "$FSBL_SCRIPT_DIR/barebox-apply.sh" "$FSBL_SOURCE_REPO_DIR" || fsbl_die "barebox-apply.sh failed"
+    [[ -f "$FSBL_SOURCE_REPO_DIR/arch/arm/boards/mnt-reform2-rk3588/Makefile" ]] ||
+      fsbl_die "xtra-patches/barebox adds no MNT board, so there is no barebox image for MNT hardware"
     return 0
   fi
   local patches_dir="${FSBL_SCRIPT_DIR}/../xtra-patches/${subdir}/${BOOTLOADER_PROJECT}"

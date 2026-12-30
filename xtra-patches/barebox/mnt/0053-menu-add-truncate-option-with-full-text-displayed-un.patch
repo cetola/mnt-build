@@ -1,7 +1,7 @@
-From 587f6e730d473c47b8040935d3c5e3057eec4fa0 Mon Sep 17 00:00:00 2001
+From 7c97dec9d5ef9557133e0802d378c6e27f1b2bee Mon Sep 17 00:00:00 2001
 From: ailurux <me@ailurux.au>
 Date: Wed, 3 Jun 2026 17:33:58 +1000
-Subject: [PATCH 53/76] menu: add truncate option with full text displayed
+Subject: [PATCH 53/77] menu: add truncate option with full text displayed
  underneath menu options
 
 ---
@@ -11,7 +11,7 @@ Subject: [PATCH 53/76] menu: add truncate option with full text displayed
  3 files changed, 52 insertions(+), 7 deletions(-)
 
 diff --git a/commands/menu.c b/commands/menu.c
-index b715d85c..b08fe1e8 100644
+index b715d85c12..b08fe1e863 100644
 --- a/commands/menu.c
 +++ b/commands/menu.c
 @@ -25,6 +25,7 @@ struct cmd_menu {
@@ -63,7 +63,7 @@ index b715d85c..b08fe1e8 100644
  		case 'e':
  			cm.entry = 1;
 diff --git a/common/menu.c b/common/menu.c
-index 89567150..2eb99f18 100644
+index 8956715077..2eb99f187f 100644
 --- a/common/menu.c
 +++ b/common/menu.c
 @@ -10,6 +10,7 @@
@@ -165,7 +165,7 @@ index 89567150..2eb99f18 100644
  		menu_show(sm);
  	else
 diff --git a/include/menu.h b/include/menu.h
-index eeeb8423..42516858 100644
+index eeeb842306..4251685849 100644
 --- a/include/menu.h
 +++ b/include/menu.h
 @@ -42,6 +42,8 @@ struct menu {

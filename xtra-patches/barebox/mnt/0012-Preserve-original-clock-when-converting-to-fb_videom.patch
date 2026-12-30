@@ -1,7 +1,7 @@
-From b3e1615ed01e614acbfb1eaa31e2e6c00318cd01 Mon Sep 17 00:00:00 2001
+From 4a51168065cd19899ee769a17a8f1d65a27c721d Mon Sep 17 00:00:00 2001
 From: ailurux <ailuruxx@gmail.com>
 Date: Thu, 15 Jan 2026 15:18:35 +1100
-Subject: [PATCH 12/76] Preserve original clock when converting to fb_videomode
+Subject: [PATCH 12/77] Preserve original clock when converting to fb_videomode
 
 ---
  drivers/video/mode-helpers.c | 4 ++++
@@ -9,7 +9,7 @@ Subject: [PATCH 12/76] Preserve original clock when converting to fb_videomode
  2 files changed, 5 insertions(+)
 
 diff --git a/drivers/video/mode-helpers.c b/drivers/video/mode-helpers.c
-index 89abd834..8db77c8d 100644
+index 89abd8342b..8db77c8df1 100644
 --- a/drivers/video/mode-helpers.c
 +++ b/drivers/video/mode-helpers.c
 @@ -97,6 +97,7 @@ int videomode_to_fb_videomode(const struct videomode *vm,
@@ -31,7 +31,7 @@ index 89abd834..8db77c8d 100644
  	vm->hfront_porch = fbmode->right_margin;
  	vm->hback_porch = fbmode->left_margin;
 diff --git a/include/fb.h b/include/fb.h
-index c2826ae9..424aa89c 100644
+index c2826ae9f2..424aa89cdc 100644
 --- a/include/fb.h
 +++ b/include/fb.h
 @@ -75,6 +75,7 @@ struct fb_videomode {

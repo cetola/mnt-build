@@ -1,14 +1,14 @@
-From 415d1088215a337f09fa9a18599964f108245a3d Mon Sep 17 00:00:00 2001
+From c1188ad81d0b6b4373ff54fdf632e9229cefdbba Mon Sep 17 00:00:00 2001
 From: "Lucie L. Hartmann" <lukas@mntre.com>
 Date: Sat, 31 Jan 2026 00:21:48 +0100
-Subject: [PATCH 30/76] usb_kbd_hid: tabify
+Subject: [PATCH 30/77] usb_kbd_hid: tabify
 
 ---
  drivers/input/usb_kbd_hid.c | 90 ++++++++++++++++++-------------------
  1 file changed, 45 insertions(+), 45 deletions(-)
 
 diff --git a/drivers/input/usb_kbd_hid.c b/drivers/input/usb_kbd_hid.c
-index 4e60d211..857a9ab4 100644
+index 4e60d211eb..857a9ab4d5 100644
 --- a/drivers/input/usb_kbd_hid.c
 +++ b/drivers/input/usb_kbd_hid.c
 @@ -115,52 +115,52 @@ static void usb_kbd_poll(void *arg)
