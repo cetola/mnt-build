@@ -13,6 +13,7 @@ rtw89_core_start() runs it again through rtw89_phy_dm_init(), so the
 monitor mode setting is applied at the next power on.
 
 Fixes: 847758f15f46 ("wifi: rtw89: phy: enable IE-09/IE-10 PHY status report for monitor mode")
+
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
  drivers/net/wireless/realtek/rtw89/mac80211.c | 3 ++-

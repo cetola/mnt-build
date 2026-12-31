@@ -1,0 +1,36 @@
+From 5fed225aceb98e97ee78ed605dc7475aa151ca30 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 10:19:20 -0800
+Subject: [PATCH] wifi: rtw89: skip RX filter write while powered off
+
+mac80211 can call rtw89_ops_configure_filter() while the chip is powered
+off after rtw89_enter_ips(), for instance when the interface is brought
+up. rtw89_leave_ps_mode() does not power it on again, so the filter is
+written to a powered off chip. On a bus that reports failed register
+accesses, these time out with -110.
+
+Keep updating hal.rx_fltr, but only write it to the hardware when the
+chip is powered on. rx_fltr_init writes hal.rx_fltr at the next power on.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/net/wireless/realtek/rtw89/mac80211.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index ce6a344..de65e4f 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -365,6 +365,9 @@ static void rtw89_ops_configure_filter(struct ieee80211_hw *hw,
+ 	else
+ 		rtwdev->hal.rx_fltr &= ~B_AX_SNIFFER_MODE;
+ 
++	if (!test_bit(RTW89_FLAG_POWERON, rtwdev->flags))
++		return;
++
+ 	rx_fltr = rtwdev->hal.rx_fltr;
+ 
+ 	/* mac80211 doesn't configure filter when HW scan, driver need to
+-- 
+2.98.0
+

@@ -146,6 +146,15 @@ apply_barebox_defaults() {
   done
 }
 
+# Kernel arguments to add to those from the machine config.
+apply_extra_bootargs() {
+  case "$SYSIMAGE" in
+    # The 64 MiB default CMA pool is too small for the display's framebuffer.
+    pocket-reform-system-spacemitk1)
+      BOOTARGS+=" cma=256M fbcon=font:TER16x32" ;;
+  esac
+}
+
 configure_sysimage() {
   local machine_conf=""
 
@@ -156,6 +165,7 @@ configure_sysimage() {
       set_kernel_dtb_stem_for_sysimage
       set_bootloader_filename
       apply_barebox_defaults
+      apply_extra_bootargs
       return
     fi
     log_warn "Machine config $machine_conf is missing required fields for bootloader handling."
