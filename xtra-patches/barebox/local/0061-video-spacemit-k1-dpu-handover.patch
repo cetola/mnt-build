@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 12:25:53 -0800
+Subject: [PATCH] video: spacemit-k1-dpu: leave the display on for the kernel
+
+barebox turned the display off right before it started the kernel, so the
+screen was dark until the kernel had loaded its own display driver.
+
+Leave it on and describe it as a simple-framebuffer, but only when the
+kernel device tree has a node for that in /chosen. The node lists the clocks
+and the power domain that the kernel must not switch off. A kernel without
+it gets a display that is switched off, as before, because its driver cannot
+start on a display that is already running.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/video/spacemit-k1-dpu.c | 32 +++++++++++++++++++++++++++++++-
+ 1 file changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/video/spacemit-k1-dpu.c b/drivers/video/spacemit-k1-dpu.c
+index 5df1747c54..69fd8003de 100644
+--- a/drivers/video/spacemit-k1-dpu.c
++++ b/drivers/video/spacemit-k1-dpu.c
+@@ -17,6 +17,7 @@
+ #include <linux/iopoll.h>
+ #include <linux/reset.h>
+ #include <linux/sizes.h>
++#include <of.h>
+ #include <video/vpl.h>
+ 
+ #define K1_DPU_CTL2_ENABLE		0x560
+@@ -156,6 +157,7 @@ struct k1_dpu {
+ 	struct reset_control *resets;
+ 	dma_addr_t fb_dma;
+ 	bool running;
++	bool handover;
+ };
+ 
+ static u32 k1_dpu_read(struct k1_dpu *dpu, u32 reg)
+@@ -408,6 +410,26 @@ static struct fb_ops k1_dpu_fb_ops = {
+ 	.fb_disable = k1_dpu_fb_disable,
+ };
+ 
++static int k1_dpu_of_fixup(struct device_node *root, void *ctx)
++{
++	struct k1_dpu *dpu = ctx;
++	struct device_node *chosen, *node;
++
++	dpu->handover = false;
++
++	chosen = of_get_child_by_name(root, "chosen");
++	if (IS_ENABLED(CONFIG_DRIVER_VIDEO_SIMPLEFB) && chosen && dpu->running) {
++		for_each_child_of_node(chosen, node) {
++			if (of_device_is_compatible(node, "simple-framebuffer"))
++				dpu->handover = true;
++		}
++	}
++
++	dpu->info.register_simplefb = dpu->handover;
++
++	return 0;
++}
++
+ static int k1_dpu_probe(struct device *dev)
+ {
+ 	static const char * const clk_names[] = { "pixel", "core", "bus", "esc" };
+@@ -471,6 +493,13 @@ static int k1_dpu_probe(struct device *dev)
+ 		goto err_free;
+ 	}
+ 
++	info->screen_phys = dpu->fb_dma;
++
++	/* Has to run before the fixup that register_framebuffer() adds. */
++	ret = of_register_fixup(k1_dpu_of_fixup, dpu);
++	if (ret)
++		goto err_free;
++
+ 	ret = register_framebuffer(info);
+ 	if (ret)
+ 		goto err_free;
+@@ -487,7 +516,8 @@ static void k1_dpu_remove(struct device *dev)
+ {
+ 	struct k1_dpu *dpu = dev->priv;
+ 
+-	fb_disable(&dpu->info);
++	if (!dpu->handover)
++		fb_disable(&dpu->info);
+ }
+ 
+ static const struct of_device_id k1_dpu_dt_ids[] = {
+-- 
+2.98.0
+

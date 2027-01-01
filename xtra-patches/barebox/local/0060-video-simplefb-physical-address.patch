@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 12:25:32 -0800
+Subject: [PATCH] video: simplefb: allow a framebuffer that is not mapped 1:1
+
+The SpacemiT K1 draws through an uncached view of its memory, which lies
+above the identity mapping. The simple-framebuffer node got the address of
+that view instead of the one of the memory behind it. Let the driver say
+where the framebuffer really is.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/video/simplefb-fixup.c | 2 +-
+ include/fb.h                   | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/video/simplefb-fixup.c b/drivers/video/simplefb-fixup.c
+index 81e99f4908..b7cf8c945b 100644
+--- a/drivers/video/simplefb-fixup.c
++++ b/drivers/video/simplefb-fixup.c
+@@ -127,7 +127,7 @@ static int simplefb_create_node(struct device_node *root,
+ 			return ret;
+ 	}
+ 
+-	screen_base = virt_to_phys(fbi->screen_base);
++	screen_base = fbi->screen_phys ?: virt_to_phys(fbi->screen_base);
+ 
+ 	of_write_number(cells, screen_base, addr_cells);
+ 	of_write_number(cells + addr_cells, fbi->screen_size, size_cells);
+diff --git a/include/fb.h b/include/fb.h
+index 424aa89cdc..055359c567 100644
+--- a/include/fb.h
++++ b/include/fb.h
+@@ -167,6 +167,7 @@ struct fb_info {
+ 
+ 	void *screen_base;
+ 	void *screen_base_shadow;
++	phys_addr_t screen_phys;	/* if screen_base is not 1:1 mapped */
+ 	unsigned long screen_size;
+ 
+ 	void *priv;
+-- 
+2.98.0
+

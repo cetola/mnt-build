@@ -30,6 +30,13 @@ pacman-key --populate archlinux
 "${PACMAN[@]}" -Syy --noconfirm
 echo "Upgrading base system..."
 pacman_retry "${PACMAN[@]}" -Syu --noconfirm
+
+# Without these in the initramfs the screen stays dark until the root
+# filesystem is up.
+mkdir -p /etc/dracut.conf.d
+echo 'add_drivers+=" spi-spacemit-k1 mnt-sc pwm-pxa panel-mnt-pocket-reform spacemit-k1-dsi spacemit-k1-dpu "' \
+  > /etc/dracut.conf.d/20-mnt-reform.conf
+
 if [[ "$KERNEL_FROM_TARBALL" == 1 ]]; then
   : "${KREL:?}" "${DTB:?}"
   echo "Installing essential packages..."

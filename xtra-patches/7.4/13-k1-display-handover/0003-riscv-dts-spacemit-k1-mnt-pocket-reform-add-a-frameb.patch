@@ -1,0 +1,45 @@
+From 4a8dee71b971d5d8c2eaf610584c2721d8d9c3aa Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 12:37:34 -0800
+Subject: [PATCH] riscv: dts: spacemit: k1-mnt-pocket-reform: add a framebuffer
+ node
+
+The bootloader fills in the mode and the address and enables the node, so
+that the screen stays on until the display driver loads. The clocks and the
+power domain keep the kernel from switching the display off as unused.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ .../k1-bananapi-cm6-mnt-pocket-reform.dts         | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/arch/riscv/boot/dts/spacemit/k1-bananapi-cm6-mnt-pocket-reform.dts b/arch/riscv/boot/dts/spacemit/k1-bananapi-cm6-mnt-pocket-reform.dts
+index e1746668b2733..2cf30bc13bf87 100644
+--- a/arch/riscv/boot/dts/spacemit/k1-bananapi-cm6-mnt-pocket-reform.dts
++++ b/arch/riscv/boot/dts/spacemit/k1-bananapi-cm6-mnt-pocket-reform.dts
+@@ -23,7 +23,22 @@ aliases {
+ 	};
+ 
+ 	chosen {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
+ 		stdout-path = "serial0:115200n8";
++
++		framebuffer {
++			compatible = "simple-framebuffer";
++			clocks = <&syscon_apmu CLK_DPU_PXCLK>,
++				 <&syscon_apmu CLK_DPU_MCLK>,
++				 <&syscon_apmu CLK_DPU_HCLK>,
++				 <&syscon_apmu CLK_DPU_ESC>,
++				 <&syscon_apmu CLK_DPU_BIT>;
++			power-domains = <&syscon_apmu K1_PMDOMAIN_LCD>;
++			status = "disabled";
++		};
+ 	};
+ 
+ 	leds {
+-- 
+2.98.0
+

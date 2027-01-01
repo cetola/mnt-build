@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 12:25:53 -0800
+Subject: [PATCH] RISC-V: mnt-pocket-reform-k1: rotate the kernel console
+
+The kernel now prints on the framebuffer from barebox until its own display
+driver loads. That text is sideways and small. Pass the rotation and font
+that barebox uses for its own console.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/boards/mnt-pocket-reform-k1/env/init/fbcon | 5 +++++
+ 1 file changed, 5 insertions(+)
+ create mode 100644 arch/riscv/boards/mnt-pocket-reform-k1/env/init/fbcon
+
+diff --git a/arch/riscv/boards/mnt-pocket-reform-k1/env/init/fbcon b/arch/riscv/boards/mnt-pocket-reform-k1/env/init/fbcon
+new file mode 100644
+index 0000000000..89f316068d
+--- /dev/null
++++ b/arch/riscv/boards/mnt-pocket-reform-k1/env/init/fbcon
+@@ -0,0 +1,5 @@
++#!/bin/sh
++
++# The panel is mounted sideways. The kernel only learns that from its panel
++# driver, so tell it here for the text it prints before that.
++global linux.bootargs.fbcon="fbcon=rotate:3,font:TER16x32"
+-- 
+2.98.0
+

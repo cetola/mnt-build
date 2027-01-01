@@ -1,0 +1,113 @@
+From f3e813f0981011896ec64f14fd4bd1c94c084b63 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 12:37:34 -0800
+Subject: [PATCH] drm/spacemit: k1-dpu: take over from the bootloader's
+ framebuffer
+
+The bootloader can leave the display on and describe it as a
+simple-framebuffer. Stop the scanout before removing that framebuffer
+device, because the device holds the clocks and the power domain. Then
+switch the display off completely. The resets alone leave some state
+behind, and the panel does not answer afterwards.
+
+Without a framebuffer from the bootloader this only powers the display
+controller on and off once at probe.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/gpu/drm/spacemit/spacemit-k1-dpu.c | 58 +++++++++++++++++++---
+ 1 file changed, 50 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/gpu/drm/spacemit/spacemit-k1-dpu.c b/drivers/gpu/drm/spacemit/spacemit-k1-dpu.c
+index da135b4dec5a2..ba626e64eae52 100644
+--- a/drivers/gpu/drm/spacemit/spacemit-k1-dpu.c
++++ b/drivers/gpu/drm/spacemit/spacemit-k1-dpu.c
+@@ -14,6 +14,7 @@
+  * Copyright (C) 2026 Stephano Cetola <stephano@cetola.net>
+  */
+ 
++#include <linux/aperture.h>
+ #include <linux/bitfield.h>
+ #include <linux/bits.h>
+ #include <linux/clk.h>
+@@ -418,6 +419,48 @@ static void k1_dpu_power_off(struct k1_dpu *dpu)
+ 	dpu->running = false;
+ }
+ 
++static void k1_dpu_stop(struct k1_dpu *dpu)
++{
++	k1_dpu_wait_cfg_taken(dpu);
++	k1_dpu_write(dpu, K1_DPU_OUT_TIMING_CTRL, 0);
++	k1_dpu_write(dpu, K1_DPU_CTL2_ENABLE, K1_DPU_CTL2_ENABLE_OUTCTL);
++	k1_dpu_write(dpu, K1_DPU_CTL2_CFG, K1_DPU_CTL2_CFG_RDY);
++	k1_dpu_wait_cfg_taken(dpu);
++}
++
++static int k1_dpu_remove_firmware_fb(struct k1_dpu *dpu)
++{
++	struct device *dev = dpu->drm.dev;
++	int ret;
++
++	ret = pm_runtime_resume_and_get(dev);
++	if (ret)
++		return ret;
++
++	ret = reset_control_deassert(dpu->resets);
++	if (ret)
++		goto err_pm;
++
++	ret = clk_bulk_prepare_enable(K1_DPU_NUM_CLKS, dpu->clks);
++	if (ret)
++		goto err_reset;
++
++	if (k1_dpu_read(dpu, K1_DPU_CTL2_ENABLE) & K1_DPU_CTL2_ENABLE_RCH)
++		k1_dpu_stop(dpu);
++
++	ret = aperture_remove_all_conflicting_devices(dpu->drm.driver->name);
++	k1_dpu_power_off(dpu);
++
++	return ret;
++
++err_reset:
++	reset_control_assert(dpu->resets);
++err_pm:
++	pm_runtime_put_sync(dev);
++
++	return ret;
++}
++
+ static void k1_dpu_send_event(struct k1_dpu *dpu)
+ {
+ 	lockdep_assert_held(&dpu->drm.event_lock);
+@@ -649,14 +692,8 @@ static void k1_dpu_crtc_atomic_disable(struct drm_crtc *crtc,
+ {
+ 	struct k1_dpu *dpu = to_k1_dpu(crtc->dev);
+ 
+-	if (dpu->running) {
+-		k1_dpu_wait_cfg_taken(dpu);
+-		k1_dpu_write(dpu, K1_DPU_OUT_TIMING_CTRL, 0);
+-		k1_dpu_write(dpu, K1_DPU_CTL2_ENABLE,
+-			     K1_DPU_CTL2_ENABLE_OUTCTL);
+-		k1_dpu_write(dpu, K1_DPU_CTL2_CFG, K1_DPU_CTL2_CFG_RDY);
+-		k1_dpu_wait_cfg_taken(dpu);
+-	}
++	if (dpu->running)
++		k1_dpu_stop(dpu);
+ 
+ 	if (dpu->powered)
+ 		disable_irq(dpu->irq);
+@@ -859,6 +896,11 @@ static int k1_dpu_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return ret;
+ 
++	ret = k1_dpu_remove_firmware_fb(dpu);
++	if (ret)
++		return dev_err_probe(dev, ret,
++				     "failed to take over the display\n");
++
+ 	ret = k1_dpu_modeset_init(dpu, bridge);
+ 	if (ret)
+ 		return ret;
+-- 
+2.98.0
+

@@ -1,0 +1,31 @@
+From 427a58ede0ba015370c944becebc2d0cd90ff1ba Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 12:37:34 -0800
+Subject: [PATCH] pmdomain: spacemit: let the K1 display domain switch off
+ before sync_state
+
+A domain that is on at boot stays on until all consumers of the power
+controller have probed, the GPU and Ethernet included. The display driver
+has to power cycle the domain when it takes over from the bootloader, and
+that is long before.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/pmdomain/spacemit/spacemit-pm-domains.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/pmdomain/spacemit/spacemit-pm-domains.c b/drivers/pmdomain/spacemit/spacemit-pm-domains.c
+index 9d77d3f4c182b..346878d918652 100644
+--- a/drivers/pmdomain/spacemit/spacemit-pm-domains.c
++++ b/drivers/pmdomain/spacemit/spacemit-pm-domains.c
+@@ -276,6 +276,7 @@ static const struct spacemit_pm_domain_param k1_domain_params[] = {
+ 		.bit_pwr_stat		= 4,
+ 		.bit_hw_pwr_stat	= 12,
+ 		.use_hw			= true,
++		.flags			= GENPD_FLAG_NO_STAY_ON,
+ 		.name			= "lcd",
+ 	},
+ 	[K1_PMDOMAIN_ISP] = {
+-- 
+2.98.0
+
