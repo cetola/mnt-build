@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 09:06:17 -0800
+Subject: [PATCH] usb: ehci: add SpacemiT K1 glue
+
+The USB 2.0 controller is a ChipIdea core. Only host mode is supported.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/usb/host/Kconfig            |   7 ++
+ drivers/usb/host/Makefile           |   1 +
+ drivers/usb/host/ehci-spacemit-k1.c | 102 ++++++++++++++++++++++++++++
+ 3 files changed, 110 insertions(+)
+ create mode 100644 drivers/usb/host/ehci-spacemit-k1.c
+
+diff --git a/drivers/usb/host/Kconfig b/drivers/usb/host/Kconfig
+index 186c17fecc..43ddc9fa2c 100644
+--- a/drivers/usb/host/Kconfig
++++ b/drivers/usb/host/Kconfig
+@@ -22,6 +22,13 @@ config USB_EHCI_ZYNQ
+ 	help
+ 	  Enable support for Zynq on-chip EHCI USB controller
+ 
++config USB_EHCI_SPACEMIT_K1
++	bool "SpacemiT K1 USB 2.0 host"
++	depends on USB_EHCI
++	depends on SPACEMIT_K1_DMA
++	help
++	  Host mode of the USB 2.0 controllers of the SpacemiT K1 SoC.
++
+ config USB_EFI_IO_PROTOCOL
+ 	bool "EFI USB I/O Protocol"
+ 	depends on EFI_PAYLOAD
+diff --git a/drivers/usb/host/Makefile b/drivers/usb/host/Makefile
+index c1705521db..033358f5a7 100644
+--- a/drivers/usb/host/Makefile
++++ b/drivers/usb/host/Makefile
+@@ -3,6 +3,7 @@ obj-$(CONFIG_USB_EHCI)		+= ehci-hcd.o
+ obj-$(CONFIG_USB_EHCI_OMAP)	+= ehci-omap.o
+ obj-$(CONFIG_USB_EHCI_ATMEL)	+= ehci-atmel.o
+ obj-$(CONFIG_USB_EHCI_ZYNQ)	+= ehci-zynq.o
++obj-$(CONFIG_USB_EHCI_SPACEMIT_K1)	+= ehci-spacemit-k1.o
+ obj-$(CONFIG_USB_OHCI)		+= ohci-hcd.o
+ obj-$(CONFIG_USB_OHCI_AT91)	+= ohci-at91.o
+ obj-$(CONFIG_USB_XHCI)		+= xhci.o xhci-mem.o xhci-ring.o
+diff --git a/drivers/usb/host/ehci-spacemit-k1.c b/drivers/usb/host/ehci-spacemit-k1.c
+new file mode 100644
+index 0000000000..e2062ee767
+--- /dev/null
++++ b/drivers/usb/host/ehci-spacemit-k1.c
+@@ -0,0 +1,102 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* ChipIdea USB 2.0 controller of the SpacemiT K1, host mode only */
++
++#include <common.h>
++#include <driver.h>
++#include <init.h>
++#include <io.h>
++#include <linux/clk.h>
++#include <linux/phy/phy.h>
++#include <linux/reset.h>
++#include <linux/usb/ehci.h>
++
++#define K1_USB_CAP_OFFSET	0x100
++
++struct k1_ehci {
++	struct ehci_host *ehci;
++	struct clk *clk;
++	struct reset_control *reset;
++	struct phy *phy;
++};
++
++static int k1_ehci_probe(struct device *dev)
++{
++	struct ehci_data data = { .flags = EHCI_HAS_TT };
++	struct k1_ehci *k1;
++	void __iomem *base;
++	int ret;
++
++	k1 = xzalloc(sizeof(*k1));
++
++	k1->clk = clk_get(dev, NULL);
++	if (IS_ERR(k1->clk))
++		return dev_err_probe(dev, PTR_ERR(k1->clk), "no clock\n");
++
++	k1->reset = reset_control_get(dev, NULL);
++	if (IS_ERR(k1->reset))
++		return dev_err_probe(dev, PTR_ERR(k1->reset), "no reset\n");
++
++	k1->phy = phy_get(dev, "usb-phy");
++	if (IS_ERR(k1->phy))
++		return dev_err_probe(dev, PTR_ERR(k1->phy), "no PHY\n");
++
++	base = dev_request_mem_region(dev, 0);
++	if (IS_ERR(base))
++		return PTR_ERR(base);
++
++	ret = clk_enable(k1->clk);
++	if (ret)
++		return ret;
++
++	ret = reset_control_deassert(k1->reset);
++	if (ret)
++		goto err_clk;
++
++	ret = phy_init(k1->phy);
++	if (ret)
++		goto err_reset;
++
++	data.hccr = base + K1_USB_CAP_OFFSET;
++	k1->ehci = ehci_register(dev, &data);
++	if (IS_ERR_OR_NULL(k1->ehci)) {
++		ret = k1->ehci ? PTR_ERR(k1->ehci) : -ENOMEM;
++		goto err_phy;
++	}
++
++	dev->priv = k1;
++
++	return 0;
++
++err_phy:
++	phy_exit(k1->phy);
++err_reset:
++	reset_control_assert(k1->reset);
++err_clk:
++	clk_disable(k1->clk);
++
++	return ret;
++}
++
++static void k1_ehci_remove(struct device *dev)
++{
++	struct k1_ehci *k1 = dev->priv;
++
++	ehci_unregister(k1->ehci);
++	phy_exit(k1->phy);
++	reset_control_assert(k1->reset);
++	clk_disable(k1->clk);
++}
++
++static const struct of_device_id k1_ehci_dt_ids[] = {
++	{ .compatible = "spacemit,k1-usb2" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, k1_ehci_dt_ids);
++
++static struct driver k1_ehci_driver = {
++	.name = "ehci-spacemit-k1",
++	.probe = k1_ehci_probe,
++	.remove = k1_ehci_remove,
++	.of_compatible = DRV_OF_COMPAT(k1_ehci_dt_ids),
++};
++device_platform_driver(k1_ehci_driver);
+-- 
+2.98.0
+

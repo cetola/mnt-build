@@ -4,19 +4,18 @@ Date: Thu, 31 Dec 2026 21:00:00 -0800
 Subject: [PATCH] video: add SpacemiT K1 display controller driver
 
 Based on Linux's spacemit-k1-dpu.c: one XRGB8888 framebuffer on the pipeline
-that feeds the DSI host. The display does not snoop the CPU caches and barebox
-has no cache maintenance for RISC-V, so clean the framebuffer with cbo.clean.
+that feeds the DSI host.
 
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
  drivers/video/Kconfig           |   8 +
  drivers/video/Makefile          |   1 +
- drivers/video/spacemit-k1-dpu.c | 535 ++++++++++++++++++++++++++++++++
- 3 files changed, 544 insertions(+)
+ drivers/video/spacemit-k1-dpu.c | 505 ++++++++++++++++++++++++++++++++
+ 3 files changed, 514 insertions(+)
  create mode 100644 drivers/video/spacemit-k1-dpu.c
 
 diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
-index 70abe12c49..46d703edfb 100644
+index 70abe12c49..982c138a9d 100644
 --- a/drivers/video/Kconfig
 +++ b/drivers/video/Kconfig
 @@ -333,4 +333,12 @@ config DRIVER_VIDEO_SPACEMIT_K1_DSI
@@ -26,7 +25,7 @@ index 70abe12c49..46d703edfb 100644
 +config DRIVER_VIDEO_SPACEMIT_K1_DPU
 +	bool "SpacemiT K1 display controller"
 +	depends on DRIVER_VIDEO_SPACEMIT_K1_DSI
-+	depends on RISCV
++	depends on SPACEMIT_K1_DMA
 +	help
 +	  Framebuffer driver for the display controller of the SpacemiT K1
 +	  SoC, which feeds the MIPI DSI host.
@@ -44,10 +43,10 @@ index a5001fab9f..39d3075714 100644
  obj-$(CONFIG_DRIVER_VIDEO_SPACEMIT_K1_DSI) += spacemit-k1-dsi.o
 diff --git a/drivers/video/spacemit-k1-dpu.c b/drivers/video/spacemit-k1-dpu.c
 new file mode 100644
-index 0000000000..ddac554ca4
+index 0000000000..5df1747c54
 --- /dev/null
 +++ b/drivers/video/spacemit-k1-dpu.c
-@@ -0,0 +1,535 @@
+@@ -0,0 +1,505 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * SpacemiT K1 display controller, based on Linux's spacemit-k1-dpu.c
@@ -195,7 +194,6 @@ index 0000000000..ddac554ca4
 +#define K1_DPU_TBU			(K1_DPU_RDMA_CHANNEL * 2)
 +#define K1_DPU_LINE_BUF_SIZE		0x570
 +
-+#define K1_DPU_CACHE_LINE		64
 +
 +struct k1_dpu {
 +	struct device *dev;
@@ -228,17 +226,6 @@ index 0000000000..ddac554ca4
 +{
 +	return FIELD_PREP(K1_DPU_XY_HIGH, high) |
 +	       FIELD_PREP(K1_DPU_XY_LOW, low);
-+}
-+
-+static void k1_dpu_clean_range(void *start, size_t size)
-+{
-+	unsigned long end = (unsigned long)start + size;
-+	unsigned long line = ALIGN_DOWN((unsigned long)start, K1_DPU_CACHE_LINE);
-+
-+	/* cbo.clean, spelled out for toolchains without Zicbom */
-+	for (; line < end; line += K1_DPU_CACHE_LINE)
-+		asm volatile(".insn i 0x0f, 2, x0, %0, 1" : : "r"(line) : "memory");
-+	mb();
 +}
 +
 +static void k1_dpu_init_dma(struct k1_dpu *dpu)
@@ -434,7 +421,6 @@ index 0000000000..ddac554ca4
 +	k1_dpu_init_output(dpu, info->mode);
 +	k1_dpu_init_dma(dpu);
 +	k1_dpu_init_plane(dpu);
-+	k1_dpu_clean_range(info->screen_base, info->screen_size);
 +
 +	ret = vpl_bridge_ioctl(dpu->bridge, VPL_ENABLE, NULL);
 +	if (ret)
@@ -466,26 +452,9 @@ index 0000000000..ddac554ca4
 +	vpl_bridge_ioctl(dpu->bridge, VPL_UNPREPARE, NULL);
 +}
 +
-+static void k1_dpu_fb_damage(struct fb_info *info, const struct fb_rect *rect)
-+{
-+	unsigned int bpp = info->bits_per_pixel / 8;
-+	int y;
-+
-+	for (y = rect->y1; y < rect->y2; y++)
-+		k1_dpu_clean_range(info->screen_base + y * info->line_length +
-+				   rect->x1 * bpp, (rect->x2 - rect->x1) * bpp);
-+}
-+
-+static void k1_dpu_fb_flush(struct fb_info *info)
-+{
-+	k1_dpu_clean_range(info->screen_base, info->screen_size);
-+}
-+
 +static struct fb_ops k1_dpu_fb_ops = {
 +	.fb_enable = k1_dpu_fb_enable,
 +	.fb_disable = k1_dpu_fb_disable,
-+	.fb_damage = k1_dpu_fb_damage,
-+	.fb_flush = k1_dpu_fb_flush,
 +};
 +
 +static int k1_dpu_probe(struct device *dev)

@@ -1,0 +1,181 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 09:06:17 -0800
+Subject: [PATCH] phy: add SpacemiT K1 USB 2.0 PHY driver
+
+Based on Linux's phy-k1-usb2.c.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/phy/spacemit/Kconfig       |   7 ++
+ drivers/phy/spacemit/Makefile      |   1 +
+ drivers/phy/spacemit/phy-k1-usb2.c | 135 +++++++++++++++++++++++++++++
+ 3 files changed, 143 insertions(+)
+ create mode 100644 drivers/phy/spacemit/phy-k1-usb2.c
+
+diff --git a/drivers/phy/spacemit/Kconfig b/drivers/phy/spacemit/Kconfig
+index 7fd34caa4f..0761b1794c 100644
+--- a/drivers/phy/spacemit/Kconfig
++++ b/drivers/phy/spacemit/Kconfig
+@@ -5,3 +5,10 @@ config PHY_SPACEMIT_K1_MIPI_DPHY
+ 	select GENERIC_PHY_MIPI_DPHY
+ 	help
+ 	  D-PHY of the MIPI DSI output of the SpacemiT K1 SoC.
++
++config PHY_SPACEMIT_K1_USB2
++	bool "SpacemiT K1 USB 2.0 PHY"
++	depends on RISCV || COMPILE_TEST
++	depends on COMMON_CLK && OFDEVICE
++	help
++	  PHY of the USB 2.0 ports of the SpacemiT K1 SoC.
+diff --git a/drivers/phy/spacemit/Makefile b/drivers/phy/spacemit/Makefile
+index 83cb8ab8a4..0f8175376e 100644
+--- a/drivers/phy/spacemit/Makefile
++++ b/drivers/phy/spacemit/Makefile
+@@ -1 +1,2 @@
+ obj-$(CONFIG_PHY_SPACEMIT_K1_MIPI_DPHY) += phy-k1-mipi-dphy.o
++obj-$(CONFIG_PHY_SPACEMIT_K1_USB2) += phy-k1-usb2.o
+diff --git a/drivers/phy/spacemit/phy-k1-usb2.c b/drivers/phy/spacemit/phy-k1-usb2.c
+new file mode 100644
+index 0000000000..e7d2e16fcd
+--- /dev/null
++++ b/drivers/phy/spacemit/phy-k1-usb2.c
+@@ -0,0 +1,135 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K1 USB 2.0 PHY, based on Linux's phy-k1-usb2.c
++ *
++ * Copyright (C) 2025 SpacemiT (Hangzhou) Technology Co. Ltd
++ * Copyright (C) 2025 Ze Huang <huang.ze@linux.dev>
++ */
++
++#include <common.h>
++#include <driver.h>
++#include <init.h>
++#include <io.h>
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/iopoll.h>
++#include <linux/phy/phy.h>
++
++#define PHY_RST_MODE_CTRL		0x04
++#define  PHY_PLL_RDY			BIT(0)
++#define  PHY_CLK_CDR_EN			BIT(1)
++#define  PHY_CLK_PLL_EN			BIT(2)
++#define  PHY_CLK_MAC_EN			BIT(3)
++#define  PHY_MAC_RSTN			BIT(5)
++#define  PHY_CDR_RSTN			BIT(6)
++#define  PHY_PLL_RSTN			BIT(7)
++#define  PHY_HS_LINE_TX_MODE		BIT(13)
++#define  PHY_FS_LINE_TX_MODE		BIT(14)
++
++#define PHY_TX_HOST_CTRL		0x10
++#define  PHY_HST_DISC_AUTO_CLR		BIT(2)
++
++#define PHY_HSTXP_HW_CTRL		0x34
++#define  PHY_HSTXP_RSTN			BIT(2)
++#define  PHY_CLK_HSTXP_EN		BIT(3)
++#define  PHY_HSTXP_MODE			BIT(4)
++
++#define PHY_PLL_DIV_CFG			0x98
++#define  PHY_FDIV_REG			GENMASK(12, 0)
++#define  PHY_FDIV_REG_24MHZ		0x1ec4
++#define  PHY_FDIV_FRACT_0_1		GENMASK(14, 13)
++#define  PHY_SEL_FREQ_24MHZ		1
++#define  PHY_DIV_LOCAL_EN		BIT(15)
++
++struct k1_usb2phy {
++	struct clk *clk;
++	void __iomem *base;
++};
++
++static int k1_usb2phy_init(struct phy *phy)
++{
++	struct k1_usb2phy *sphy = phy_get_drvdata(phy);
++	u32 val;
++	int ret;
++
++	ret = clk_enable(sphy->clk);
++	if (ret)
++		return ret;
++
++	udelay(200);
++
++	writel(FIELD_PREP(PHY_FDIV_REG, PHY_FDIV_REG_24MHZ) |
++	       FIELD_PREP(PHY_FDIV_FRACT_0_1, PHY_SEL_FREQ_24MHZ) |
++	       PHY_DIV_LOCAL_EN, sphy->base + PHY_PLL_DIV_CFG);
++
++	ret = readl_poll_timeout(sphy->base + PHY_RST_MODE_CTRL, val,
++				 val & PHY_PLL_RDY, 50 * USEC_PER_MSEC);
++	if (ret) {
++		dev_err(&phy->dev, "timeout waiting for the PLL\n");
++		clk_disable(sphy->clk);
++		return ret;
++	}
++
++	writel(PHY_FS_LINE_TX_MODE | PHY_HS_LINE_TX_MODE |
++	       PHY_CLK_PLL_EN | PHY_CLK_CDR_EN | PHY_CLK_MAC_EN |
++	       PHY_PLL_RSTN | PHY_CDR_RSTN | PHY_MAC_RSTN,
++	       sphy->base + PHY_RST_MODE_CTRL);
++	writel(PHY_HSTXP_RSTN | PHY_CLK_HSTXP_EN | PHY_HSTXP_MODE,
++	       sphy->base + PHY_HSTXP_HW_CTRL);
++	setbits_le32(sphy->base + PHY_TX_HOST_CTRL, PHY_HST_DISC_AUTO_CLR);
++
++	return 0;
++}
++
++static int k1_usb2phy_exit(struct phy *phy)
++{
++	struct k1_usb2phy *sphy = phy_get_drvdata(phy);
++
++	clk_disable(sphy->clk);
++
++	return 0;
++}
++
++static const struct phy_ops k1_usb2phy_ops = {
++	.init = k1_usb2phy_init,
++	.exit = k1_usb2phy_exit,
++};
++
++static int k1_usb2phy_probe(struct device *dev)
++{
++	struct phy_provider *provider;
++	struct k1_usb2phy *sphy;
++	struct phy *phy;
++
++	sphy = xzalloc(sizeof(*sphy));
++
++	sphy->clk = clk_get(dev, NULL);
++	if (IS_ERR(sphy->clk))
++		return dev_err_probe(dev, PTR_ERR(sphy->clk), "no clock\n");
++
++	sphy->base = dev_request_mem_region(dev, 0);
++	if (IS_ERR(sphy->base))
++		return PTR_ERR(sphy->base);
++
++	phy = phy_create(dev, NULL, &k1_usb2phy_ops);
++	if (IS_ERR(phy))
++		return PTR_ERR(phy);
++
++	phy_set_drvdata(phy, sphy);
++	provider = of_phy_provider_register(dev, of_phy_simple_xlate);
++
++	return PTR_ERR_OR_ZERO(provider);
++}
++
++static const struct of_device_id k1_usb2phy_dt_ids[] = {
++	{ .compatible = "spacemit,k1-usb2-phy" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, k1_usb2phy_dt_ids);
++
++static struct driver k1_usb2phy_driver = {
++	.name = "phy-spacemit-k1-usb2",
++	.probe = k1_usb2phy_probe,
++	.of_compatible = DRV_OF_COMPAT(k1_usb2phy_dt_ids),
++};
++device_platform_driver(k1_usb2phy_driver);
+-- 
+2.98.0
+

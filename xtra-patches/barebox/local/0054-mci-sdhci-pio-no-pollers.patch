@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 09:06:17 -0800
+Subject: [PATCH] mci: sdhci: do not run pollers during PIO transfers
+
+A USB keyboard poller takes several milliseconds. Hosts that keep the card clock
+running, like the SpacemiT K1, lose data meanwhile: every read fails with an I/O
+error once the keyboard is in use.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/mci/sdhci.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/mci/sdhci.c b/drivers/mci/sdhci.c
+index c147a552f0..773c3c3d1e 100644
+--- a/drivers/mci/sdhci.c
++++ b/drivers/mci/sdhci.c
+@@ -546,6 +546,7 @@ static void sdhci_set_sdma_addr(struct sdhci *host, dma_addr_t addr)
+  * Use time in us as a busy counter timeout value
+  */
+ #define is_timeout(s, t)	((s)++ > ((t) >> 10))
++#define is_timeout_non_interruptible(s, t)	is_timeout(s, t)
+ 
+ #endif
+ 
+@@ -566,7 +567,7 @@ int sdhci_wait_for_done(struct sdhci *sdhci, u32 mask)
+ 			return -EPERM;
+ 		}
+ 
+-		if (is_timeout(start, 1000 * MSECOND)) {
++		if (is_timeout_non_interruptible(start, 1000 * MSECOND)) {
+ 			dev_err(sdhci_dev(sdhci),
+ 				"SDHCI timeout while waiting for done\n");
+ 			return -ETIMEDOUT;
+@@ -853,7 +854,7 @@ int sdhci_transfer_data_pio(struct sdhci *sdhci, struct mci_cmd *cmd,
+ 			start = get_time_ns();
+ 		}
+ 
+-		if (is_timeout(start, 10 * SECOND))
++		if (is_timeout_non_interruptible(start, 10 * SECOND))
+ 			return -ETIMEDOUT;
+ 
+ 	} while (!(stat & irqcheck));
+-- 
+2.98.0
+

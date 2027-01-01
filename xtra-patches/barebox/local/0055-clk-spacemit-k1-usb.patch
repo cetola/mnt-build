@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 09:06:17 -0800
+Subject: [PATCH] clk: spacemit-k1: add the USB 2.0 clock and reset
+
+They are in the same APMU registers as the display clocks.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/clk/spacemit/clk-k1-display.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/clk/spacemit/clk-k1-display.c b/drivers/clk/spacemit/clk-k1-display.c
+index eb83307173..59b3a34562 100644
+--- a/drivers/clk/spacemit/clk-k1-display.c
++++ b/drivers/clk/spacemit/clk-k1-display.c
+@@ -33,18 +33,21 @@
+ 
+ #define APMU_LCD_CTRL1		0x44
+ #define APMU_LCD_CTRL2		0x4c
++#define APMU_USB_CTRL		0x5c
+ #define APMU_POWER_STATUS	0xf0
+ #define APMU_POWER_STATUS_LCD	BIT(12)
+ #define APMU_LCD_POWER		0x380
+ #define APMU_LCD_POWER_AUTO_ON	BIT(0)
+ #define APMU_LCD_POWER_HW_MODE	BIT(4)
+ 
++#define K1_CLK_USB_AXI		15
+ #define K1_CLK_DPU_MCLK		51
+ #define K1_CLK_DPU_ESC		52
+ #define K1_CLK_DPU_BIT		53
+ #define K1_CLK_DPU_PXCLK	54
+ #define K1_CLK_DPU_HCLK		55
+ 
++#define K1_RESET_USB_AXI	7
+ #define K1_RESET_DPU_MCLK	45
+ #define K1_RESET_DPU_ESC	46
+ #define K1_RESET_DPU_HCLK	47
+@@ -68,6 +71,9 @@ struct k1_clk_desc {
+ 
+ static const struct k1_clk_desc k1_clks[] = {
+ 	{
++		.name = "usb_axi", .id = K1_CLK_USB_AXI,
++		.reg = APMU_USB_CTRL, .gate = BIT(1),
++	}, {
+ 		.name = "dpu_mclk", .id = K1_CLK_DPU_MCLK, .rate = 491520000,
+ 		.reg = APMU_LCD_CTRL2, .gate = BIT(0),
+ 		.mask = GENMASK(7, 1), .val = FIELD_PREP_CONST(GENMASK(7, 5), 1),
+@@ -197,6 +203,10 @@ static int k1_reset_update(struct reset_controller_dev *rcdev,
+ 	u32 reg = APMU_LCD_CTRL1, bit;
+ 
+ 	switch (id) {
++	case K1_RESET_USB_AXI:
++		reg = APMU_USB_CTRL;
++		bit = BIT(0);
++		break;
+ 	case K1_RESET_DPU_MCLK:
+ 		reg = APMU_LCD_CTRL2;
+ 		bit = BIT(9);
+-- 
+2.98.0
+

@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 09:06:17 -0800
+Subject: [PATCH] RISC-V: mnt-pocket-reform-k1: start the built-in keyboard
+
+The keyboard is behind two USB hubs. Add the controller, its PHY and the hub
+reset to the overlay, and scan USB at startup so that the keyboard works in the
+boot menu.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ .../boards/mnt-pocket-reform-k1/display.dtso  | 25 +++++++++++++++++++
+ .../env/init/usb-keyboard                     |  3 +++
+ 2 files changed, 28 insertions(+)
+ create mode 100644 arch/riscv/boards/mnt-pocket-reform-k1/env/init/usb-keyboard
+
+diff --git a/arch/riscv/boards/mnt-pocket-reform-k1/display.dtso b/arch/riscv/boards/mnt-pocket-reform-k1/display.dtso
+index b79932d407..f7b8012eb0 100644
+--- a/arch/riscv/boards/mnt-pocket-reform-k1/display.dtso
++++ b/arch/riscv/boards/mnt-pocket-reform-k1/display.dtso
+@@ -85,6 +85,31 @@ dsi_out: endpoint {
+ 		};
+ 	};
+ 
++	usbphy0: phy@c0940000 {
++		compatible = "spacemit,k1-usb2-phy";
++		reg = <0x0 0xc0940000 0x0 0x200>;
++		clocks = <&syscon_apmu CLK_USB_AXI>;
++		#phy-cells = <0>;
++	};
++
++	usb@c0900000 {
++		compatible = "spacemit,k1-usb2";
++		reg = <0x0 0xc0900000 0x0 0x4100>;
++		clocks = <&syscon_apmu CLK_USB_AXI>;
++		resets = <&syscon_apmu RESET_USB_AXI>;
++		phys = <&usbphy0>;
++		phy-names = "usb-phy";
++		dma-noncoherent;
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		hub@1 {
++			compatible = "usb424,2412";
++			reg = <1>;
++			reset-gpios = <&gpio 2 13 1>;
++		};
++	};
++
+ 	mipi_dphy: phy@d421a980 {
+ 		compatible = "spacemit,k1-mipi-dphy";
+ 		reg = <0x0 0xd421a980 0x0 0x80>;
+diff --git a/arch/riscv/boards/mnt-pocket-reform-k1/env/init/usb-keyboard b/arch/riscv/boards/mnt-pocket-reform-k1/env/init/usb-keyboard
+new file mode 100644
+index 0000000000..b8b8f72f32
+--- /dev/null
++++ b/arch/riscv/boards/mnt-pocket-reform-k1/env/init/usb-keyboard
+@@ -0,0 +1,3 @@
++#!/bin/sh
++
++usb
+-- 
+2.98.0
+

@@ -1,0 +1,160 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 09:06:16 -0800
+Subject: [PATCH] RISC-V: add DMA support for the SpacemiT K1
+
+Devices on the K1 do not snoop the CPU caches, and barebox has neither uncached
+memory nor cache maintenance for RISC-V. Turn on Sv39 translation with an
+identity mapping and a second, uncached mapping of the first 2 GiB (Svpbmt), and
+hand out coherent memory from there.
+
+barebox's own RISC-V MMU support does not handle uncached memory yet, so this
+excludes it. Translation is off again before the kernel starts.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/Kconfig               |   7 +++
+ arch/riscv/lib/Makefile          |   1 +
+ arch/riscv/lib/spacemit-k1-dma.c | 105 +++++++++++++++++++++++++++++++
+ 3 files changed, 113 insertions(+)
+ create mode 100644 arch/riscv/lib/spacemit-k1-dma.c
+
+diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+index 40a79b6834..64b5cd5562 100644
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -149,4 +149,11 @@ config MMU
+ 	  Say Y if running in S-mode (supervisor mode) with virtual memory.
+ 	  Say N if running in M-mode or if you don't need memory protection.
+ 
++config SPACEMIT_K1_DMA
++	bool "SpacemiT K1 DMA support"
++	depends on ARCH_RV64I && RISCV_S_MODE && !MMU
++	help
++	  Devices of the SpacemiT K1 do not see the CPU caches. Say Y to
++	  give their drivers uncached memory and cache maintenance.
++
+ endmenu
+diff --git a/arch/riscv/lib/Makefile b/arch/riscv/lib/Makefile
+index 7227fb11f6..ab61bcdbd8 100644
+--- a/arch/riscv/lib/Makefile
++++ b/arch/riscv/lib/Makefile
+@@ -11,3 +11,4 @@ obj-$(CONFIG_CMD_RISCV_CPUINFO) += cpuinfo.o
+ obj-$(CONFIG_BOOTM) += bootm.o
+ obj-$(CONFIG_RISCV_UNWIND) += stacktrace.o
+ obj-y += spacemit-k1.o
++obj-$(CONFIG_SPACEMIT_K1_DMA) += spacemit-k1-dma.o
+diff --git a/arch/riscv/lib/spacemit-k1-dma.c b/arch/riscv/lib/spacemit-k1-dma.c
+new file mode 100644
+index 0000000000..ac067b27c8
+--- /dev/null
++++ b/arch/riscv/lib/spacemit-k1-dma.c
+@@ -0,0 +1,105 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Uncached memory and cache maintenance for the SpacemiT K1 */
++
++#include <common.h>
++#include <dma.h>
++#include <init.h>
++#include <malloc.h>
++#include <of.h>
++#include <asm/csr.h>
++#include <linux/sizes.h>
++
++#define K1_CACHE_LINE		64
++
++#define K1_PT_ENTRIES		512
++#define K1_PT_IDENTITY		128
++#define K1_PTE_RWX		0xcfUL	/* D, A, X, W, R, V */
++#define K1_PTE_NC		BIT(61)	/* Svpbmt: non-cacheable memory */
++#define K1_PTE_GIGAPAGE(n)	(((unsigned long)(n) * SZ_1G >> 12) << 10)
++#define K1_SATP_SV39		(8UL << 60)
++
++/* A second, uncached view of the first 2 GiB, above the identity mapping */
++#define K1_UNCACHED_GIGAPAGES	2
++#define K1_UNCACHED_OFFSET	((unsigned long)K1_PT_IDENTITY * SZ_1G)
++
++static unsigned long k1_page_table[K1_PT_ENTRIES] __aligned(SZ_4K);
++
++static void k1_dma_flush_range(dma_addr_t start, dma_addr_t end)
++{
++	unsigned long line = ALIGN_DOWN(start, K1_CACHE_LINE);
++
++	/* cbo.flush, spelled out for toolchains without Zicbom */
++	for (; line < end; line += K1_CACHE_LINE)
++		asm volatile(".insn i 0x0f, 2, x0, %0, 2" : : "r"(line) : "memory");
++	mb();
++}
++
++static void *k1_dma_alloc_coherent(struct device *dev, size_t size,
++				   dma_addr_t *dma_handle)
++{
++	void *mem;
++
++	size = ALIGN(size, PAGE_SIZE);
++	mem = memalign(PAGE_SIZE, size);
++	if (!mem)
++		return NULL;
++
++	if (WARN_ON((unsigned long)mem + size > K1_UNCACHED_GIGAPAGES * (unsigned long)SZ_1G)) {
++		free(mem);
++		return NULL;
++	}
++
++	memset(mem, 0, size);
++	k1_dma_flush_range((dma_addr_t)mem, (dma_addr_t)mem + size);
++
++	if (dma_handle)
++		*dma_handle = (dma_addr_t)mem;
++
++	return mem + K1_UNCACHED_OFFSET;
++}
++
++static void k1_dma_free_coherent(struct device *dev, void *vaddr,
++				 dma_addr_t dma_handle, size_t size)
++{
++	if (vaddr)
++		free(vaddr - K1_UNCACHED_OFFSET);
++}
++
++static const struct dma_map_ops k1_dma_ops = {
++	.alloc_coherent = k1_dma_alloc_coherent,
++	.free_coherent = k1_dma_free_coherent,
++	.flush_range = k1_dma_flush_range,
++	.inv_range = k1_dma_flush_range,
++};
++
++static int k1_dma_init(void)
++{
++	int i;
++
++	if (!of_machine_is_compatible("spacemit,k1"))
++		return 0;
++
++	for (i = 0; i < K1_PT_IDENTITY; i++)
++		k1_page_table[i] = K1_PTE_GIGAPAGE(i) | K1_PTE_RWX;
++	for (i = 0; i < K1_UNCACHED_GIGAPAGES; i++)
++		k1_page_table[K1_PT_IDENTITY + i] =
++			K1_PTE_GIGAPAGE(i) | K1_PTE_RWX | K1_PTE_NC;
++
++	mb();
++	asm volatile("sfence.vma" : : : "memory");
++	csr_write(satp, K1_SATP_SV39 | ((unsigned long)k1_page_table >> 12));
++	asm volatile("sfence.vma" : : : "memory");
++
++	dma_set_ops(&k1_dma_ops);
++
++	return 0;
++}
++mmu_initcall(k1_dma_init);
++
++/* Linux must be entered without address translation. */
++static void k1_dma_exit(void)
++{
++	csr_write(satp, 0);
++	asm volatile("sfence.vma" : : : "memory");
++}
++postarchshutdown_exitcall(k1_dma_exit);
+-- 
+2.98.0
+
