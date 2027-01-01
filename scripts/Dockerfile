@@ -20,7 +20,7 @@ RUN pacman -Sy --noconfirm archlinux-keyring && \
     pacman -Scc --noconfirm
 
 RUN useradd -m -u ${UID} -G wheel -s /bin/bash ${USERNAME} && \
-    echo '%wheel ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers
+    echo "${USERNAME} ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 
 USER ${USERNAME}
 WORKDIR /home/${USERNAME}/mnt-build
