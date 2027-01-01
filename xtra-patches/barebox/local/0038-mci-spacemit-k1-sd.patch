@@ -1,0 +1,261 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 18:00:00 -0800
+Subject: [PATCH] mci: add SpacemiT K1 SD card driver
+
+PIO only, SD card slot only: the other controllers may be unclocked. The
+clock, reset and pins are left as the previous boot stage set them up.
+
+The controller needs eight card clocks of idle before a command. Without
+them CMD6 never signals transfer complete.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/mci/Kconfig             |   8 ++
+ drivers/mci/Makefile            |   1 +
+ drivers/mci/spacemit-k1-sdhci.c | 206 ++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 215 insertions(+)
+
+diff --git a/drivers/mci/Kconfig b/drivers/mci/Kconfig
+index eebf85db..809b54a5 100644
+--- a/drivers/mci/Kconfig
++++ b/drivers/mci/Kconfig
+@@ -159,6 +159,14 @@ config MCI_BCMSTB
+ 	depends on ARCH_BCM283X || COMPILE_TEST
+ 	select MCI_SDHCI
+ 
++config MCI_SPACEMIT_K1
++	bool "SpacemiT K1 SDHCI"
++	depends on RISCV || COMPILE_TEST
++	select MCI_SDHCI
++	help
++	  Enable this to read the SD card on a SpacemiT K1 based system.
++	  The previous boot stage must have set up the clock, reset and pins.
++
+ config MCI_DOVE
+ 	bool "Marvell Dove SDHCI"
+ 	depends on ARCH_DOVE || COMPILE_TEST
+diff --git a/drivers/mci/Makefile b/drivers/mci/Makefile
+index eca997dc..e4199fb2 100644
+--- a/drivers/mci/Makefile
++++ b/drivers/mci/Makefile
+@@ -32,3 +32,4 @@ obj-$(CONFIG_MCI_STM32_SDMMC2)	+= stm32_sdmmc2.o
+ obj-$(CONFIG_MCI_SUNXI_SMHC)	+= sunxi-mmc.o
+ pbl-$(CONFIG_MCI_SUNXI_SMHC)	+= sunxi-mmc-pbl.o
+ obj-pbl-$(CONFIG_MCI_SDHCI)	+= sdhci.o
++obj-$(CONFIG_MCI_SPACEMIT_K1)	+= spacemit-k1-sdhci.o
+diff --git a/drivers/mci/spacemit-k1-sdhci.c b/drivers/mci/spacemit-k1-sdhci.c
+new file mode 100644
+index 00000000..e81bfa8f
+--- /dev/null
++++ b/drivers/mci/spacemit-k1-sdhci.c
+@@ -0,0 +1,206 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K1 SD card driver, based on Linux's sdhci-of-k1.c.
++ */
++
++#include <common.h>
++#include <driver.h>
++#include <init.h>
++#include <io.h>
++#include <mci.h>
++#include <of.h>
++
++#include "sdhci.h"
++
++#define K1_SDHC_OP_EXT			0x108
++#define  K1_SDHC_OVRRD_CLK_OEN		BIT(11)
++#define  K1_SDHC_FORCE_CLK_ON		BIT(12)
++#define K1_SDHC_LEGACY_CTRL		0x10c
++#define  K1_SDHC_GEN_PAD_CLK_ON		BIT(6)
++#define K1_SDHC_TX_CFG			0x11c
++#define  K1_SDHC_TX_INT_CLK_SEL		BIT(30)
++#define K1_SDHC_PHY_CTRL		0x160
++#define  K1_SDHC_PHY_FUNC_EN		BIT(0)
++#define  K1_SDHC_PHY_PLL_LOCK		BIT(1)
++#define K1_SDHC_PHY_PADCFG		0x178
++#define  K1_SDHC_PHY_DRIVE_SEL		GENMASK(2, 0)
++#define  K1_SDHC_RX_BIAS_CTRL		BIT(5)
++
++#define K1_SDHC_INPUT_CLOCK		204800000
++
++struct k1_sdhci {
++	struct mci_host mci;
++	struct sdhci sdhci;
++};
++
++static inline struct k1_sdhci *to_k1_sdhci(struct mci_host *mci)
++{
++	return container_of(mci, struct k1_sdhci, mci);
++}
++
++static void k1_sdhci_setbits(struct sdhci *host, int reg, u32 clr, u32 set)
++{
++	sdhci_write32(host, reg, (sdhci_read32(host, reg) & ~clr) | set);
++}
++
++static int k1_sdhci_init(struct mci_host *mci, struct device *dev)
++{
++	struct sdhci *host = &to_k1_sdhci(mci)->sdhci;
++	int ret;
++
++	ret = sdhci_reset(host, SDHCI_RESET_ALL);
++	if (ret)
++		return ret;
++
++	k1_sdhci_setbits(host, K1_SDHC_PHY_CTRL, 0,
++			 K1_SDHC_PHY_FUNC_EN | K1_SDHC_PHY_PLL_LOCK);
++	k1_sdhci_setbits(host, K1_SDHC_PHY_PADCFG, K1_SDHC_PHY_DRIVE_SEL,
++			 K1_SDHC_RX_BIAS_CTRL | 4);
++	k1_sdhci_setbits(host, K1_SDHC_LEGACY_CTRL, 0, K1_SDHC_GEN_PAD_CLK_ON);
++	k1_sdhci_setbits(host, K1_SDHC_OP_EXT, 0,
++			 K1_SDHC_OVRRD_CLK_OEN | K1_SDHC_FORCE_CLK_ON);
++
++	sdhci_write32(host, SDHCI_INT_ENABLE, ~0);
++	sdhci_write32(host, SDHCI_SIGNAL_ENABLE, 0);
++
++	return 0;
++}
++
++static void k1_sdhci_set_ios(struct mci_host *mci, struct mci_ios *ios)
++{
++	struct sdhci *host = &to_k1_sdhci(mci)->sdhci;
++	u8 ctrl;
++
++	if (!ios->clock)
++		return;
++
++
++	sdhci_write8(host, SDHCI_POWER_CONTROL,
++		     SDHCI_BUS_VOLTAGE_330 | SDHCI_BUS_POWER_EN);
++	udelay(400);
++
++	sdhci_set_bus_width(host, ios->bus_width);
++
++	ctrl = sdhci_read8(host, SDHCI_HOST_CONTROL);
++	if (ios->clock > 26000000)
++		ctrl |= SDHCI_CTRL_HISPD;
++	else
++		ctrl &= ~SDHCI_CTRL_HISPD;
++	sdhci_write8(host, SDHCI_HOST_CONTROL, ctrl);
++
++	k1_sdhci_setbits(host, K1_SDHC_TX_CFG, 0, K1_SDHC_TX_INT_CLK_SEL);
++
++	sdhci_set_clock(host, ios->clock, host->max_clk);
++}
++
++static int k1_sdhci_send_cmd(struct mci_host *mci, struct mci_cmd *cmd)
++{
++	struct sdhci *host = &to_k1_sdhci(mci)->sdhci;
++	struct mci_data *data = cmd->data;
++	u32 mask, command, xfer;
++	int ret;
++
++	if (mci->ios.clock)
++		udelay(DIV_ROUND_UP(8 * USEC_PER_SEC, mci->ios.clock));
++
++	ret = sdhci_wait_idle(host, cmd, data);
++	if (ret)
++		return ret;
++
++	sdhci_write32(host, SDHCI_INT_STATUS, ~0);
++
++	mask = SDHCI_INT_CMD_COMPLETE;
++	if (cmd->resp_type & MMC_RSP_BUSY)
++		mask |= SDHCI_INT_XFER_COMPLETE;
++
++	sdhci_setup_data_pio(host, data);
++	sdhci_set_cmd_xfer_mode(host, cmd, data, false, &command, &xfer);
++
++	sdhci_write8(host, SDHCI_TIMEOUT_CONTROL, 0xe);
++	sdhci_write16(host, SDHCI_TRANSFER_MODE, xfer);
++	sdhci_write32(host, SDHCI_ARGUMENT, cmd->cmdarg);
++	sdhci_write16(host, SDHCI_COMMAND, command);
++
++	ret = sdhci_wait_for_done(host, mask);
++	if (ret)
++		goto error;
++
++	sdhci_read_response(host, cmd);
++	sdhci_write32(host, SDHCI_INT_STATUS, SDHCI_INT_CMD_COMPLETE);
++
++	ret = sdhci_transfer_data_pio(host, cmd, data);
++	if (ret)
++		goto error;
++
++	return 0;
++
++error:
++	sdhci_reset(host, SDHCI_RESET_CMD);
++	sdhci_reset(host, SDHCI_RESET_DATA);
++	sdhci_write32(host, SDHCI_INT_STATUS, ~0);
++
++	return ret;
++}
++
++static const struct mci_ops k1_sdhci_ops = {
++	.init = k1_sdhci_init,
++	.set_ios = k1_sdhci_set_ios,
++	.send_cmd = k1_sdhci_send_cmd,
++};
++
++static int k1_sdhci_probe(struct device *dev)
++{
++	struct k1_sdhci *k1;
++	struct resource *iores;
++	int ret;
++
++	if (!of_property_read_bool(dev->of_node, "no-mmc") ||
++	    of_property_read_bool(dev->of_node, "no-sd"))
++		return -ENODEV;
++
++	iores = dev_request_mem_resource(dev, 0);
++	if (IS_ERR(iores))
++		return PTR_ERR(iores);
++
++	k1 = xzalloc(sizeof(*k1));
++	k1->sdhci.base = IOMEM(iores->start);
++	k1->sdhci.mci = &k1->mci;
++	k1->sdhci.max_clk = K1_SDHC_INPUT_CLOCK;
++	k1->sdhci.quirks2 = SDHCI_QUIRK2_NO_1_8_V;
++	k1->mci.hw_dev = dev;
++	k1->mci.ops = k1_sdhci_ops;
++	k1->mci.max_req_size = 0x8000;
++
++	ret = sdhci_setup_host(&k1->sdhci);
++	if (ret)
++		goto err;
++
++	mci_of_parse(&k1->mci);
++	if (!k1->mci.f_max)
++		k1->mci.f_max = 25000000;
++	k1->mci.f_min = 400000;
++
++
++	ret = mci_register(&k1->mci);
++	if (ret)
++		goto err;
++
++	return 0;
++
++err:
++	free(k1);
++	return ret;
++}
++
++static const struct of_device_id k1_sdhci_dt_ids[] = {
++	{ .compatible = "spacemit,k1-sdhci" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, k1_sdhci_dt_ids);
++
++static struct driver k1_sdhci_driver = {
++	.name = "spacemit-k1-sdhci",
++	.probe = k1_sdhci_probe,
++	.of_compatible = DRV_OF_COMPAT(k1_sdhci_dt_ids),
++};
++device_platform_driver(k1_sdhci_driver);
+-- 
+2.43.0
+

@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 18:00:00 -0800
+Subject: [PATCH] RISC-V: add a default environment for the MNT Pocket Reform K1
+
+Boot from the first partition of the SD card.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/boards/mnt-pocket-reform-k1/env/nv/boot.default | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/riscv/boards/mnt-pocket-reform-k1/env/nv/boot.default b/arch/riscv/boards/mnt-pocket-reform-k1/env/nv/boot.default
+new file mode 100644
+index 00000000..08ca97f8
+--- /dev/null
++++ b/arch/riscv/boards/mnt-pocket-reform-k1/env/nv/boot.default
+@@ -0,0 +1 @@
++mmc1.0
+-- 
+2.43.0
+

@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 18:00:00 -0800
+Subject: [PATCH] RISC-V: pass no-map reserved memory on to the kernel
+
+The firmware adds its own memory as reserved to the device tree barebox
+receives. A device tree loaded from disk does not have it.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/lib/dtb.c | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/arch/riscv/lib/dtb.c b/arch/riscv/lib/dtb.c
+index a9123675..2b59b351 100644
+--- a/arch/riscv/lib/dtb.c
++++ b/arch/riscv/lib/dtb.c
+@@ -3,6 +3,8 @@
+ #include <common.h>
+ #include <init.h>
+ #include <of.h>
++#include <of_address.h>
++#include <linux/ioport.h>
+ #include <asm/barebox-riscv.h>
+ #include <asm/timer.h>
+ #include <pbl/barebox-proper.h>
+@@ -30,3 +32,34 @@ static int of_riscv_init(void)
+ 	return ret;
+ }
+ core_initcall(of_riscv_init);
++
++static int of_riscv_register_reserved_memory_fixups(void)
++{
++	struct device_node *node, *child;
++
++	node = of_find_node_by_path("/reserved-memory");
++	if (!node)
++		return 0;
++
++	for_each_available_child_of_node(node, child) {
++		struct resource *res;
++
++		if (!of_property_read_bool(child, "no-map"))
++			continue;
++
++		res = xzalloc(sizeof(*res));
++		if (of_address_to_resource(child, 0, res)) {
++			free(res);
++			continue;
++		}
++
++		res->name = xstrdup(child->name);
++		res->flags = IORESOURCE_MEM;
++		reserve_resource(res);
++
++		of_register_fixup(of_fixup_reserved_memory, res);
++	}
++
++	return 0;
++}
++late_initcall(of_riscv_register_reserved_memory_fixups);
+-- 
+2.43.0
+

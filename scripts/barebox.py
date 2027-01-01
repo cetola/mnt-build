@@ -282,7 +282,7 @@ class BareboxManager:
 
         with open(log_path, "w") as log_fh:
             rc = common.run_logged(
-                ["bash", str(self._build_script), str(checkout_dir)],
+                ["bash", str(self._build_script), str(checkout_dir), info.artifact],
                 str(checkout_dir), build_env, log_fh
             )
 
@@ -389,6 +389,10 @@ class BareboxManager:
         if not info.project:
             print(f"[barebox] barebox is not supported for sysimage '{sysimage}'",
                   file=sys.stderr)
+            return 1
+
+        if info.artifact.endswith("-k1.img"):
+            print("[barebox] menuconfig is not set up for the K1", file=sys.stderr)
             return 1
 
         checkout_dir = self._barebox_root

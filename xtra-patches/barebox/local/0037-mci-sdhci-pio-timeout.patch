@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 18:00:00 -0800
+Subject: [PATCH] mci: sdhci: let PIO transfers time out
+
+Once all blocks were moved, continue skipped the timeout check, so a
+transfer that never completed looped forever.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/mci/sdhci.c | 7 ++-----
+ 1 file changed, 2 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/mci/sdhci.c b/drivers/mci/sdhci.c
+index 9f75bd07..c147a552 100644
+--- a/drivers/mci/sdhci.c
++++ b/drivers/mci/sdhci.c
+@@ -837,19 +837,16 @@ int sdhci_transfer_data_pio(struct sdhci *sdhci, struct mci_cmd *cmd,
+ 		if (stat & SDHCI_INT_ERROR)
+ 			return -EIO;
+ 
+-		if (block >= data->blocks)
+-			continue;
+-
+ 		prs = sdhci_read32(sdhci, SDHCI_PRESENT_STATE);
+ 
+-		if (prs & SDHCI_BUFFER_READ_ENABLE &&
++		if (block < data->blocks && prs & SDHCI_BUFFER_READ_ENABLE &&
+ 		    data->flags & MMC_DATA_READ) {
+ 			sdhci_rx_pio(sdhci, data, block);
+ 			block++;
+ 			start = get_time_ns();
+ 		}
+ 
+-		if (prs & SDHCI_BUFFER_WRITE_ENABLE &&
++		if (block < data->blocks && prs & SDHCI_BUFFER_WRITE_ENABLE &&
+ 		    !(data->flags & MMC_DATA_READ)) {
+ 			sdhci_tx_pio(sdhci, data, block);
+ 			block++;
+-- 
+2.43.0
+

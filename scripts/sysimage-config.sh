@@ -21,6 +21,7 @@ readonly BAREBOX_SUPPORTED_SYSIMAGES=(
   reform-next-system-rk3588
   pocket-reform-system-rk3588
   pocket-reform-system-rk3588s
+  pocket-reform-system-spacemitk1
 )
 
 # Sysimages with no U-Boot support. They default to barebox-source and refuse
@@ -140,6 +141,8 @@ apply_barebox_defaults() {
           BAREBOX_ARTIFACT="barebox-mnt-pocket-reform-rk3588.img" ;;
         pocket-reform-system-rk3588s)
           BAREBOX_ARTIFACT="barebox-mnt-pocket-reform-radxa-cm5-rk3588s.img" ;;
+        pocket-reform-system-spacemitk1)
+          BAREBOX_ARTIFACT="barebox-mnt-pocket-reform-k1.img" ;;
       esac
       return 0
     fi

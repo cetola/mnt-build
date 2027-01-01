@@ -475,6 +475,28 @@ fsbl_handle_source_build() {
   BOOTLOADER_ARTIFACT_PATH="$output_path"
 }
 
+# Build barebox and put it in place of U-Boot proper in the K1 flash.bin.
+fsbl_swap_k1_barebox() {
+  local base="$BOOTLOADER_ARTIFACT_PATH"
+  local output="${base%.bin}-barebox.bin"
+  local BOOTLOADER_PROJECT="$BAREBOX_PROJECT" UBOOT_REPO_URL="" FSBL_PATCHES_SUBDIR="barebox"
+  local FSBL_RESOLVED_REF="$BAREBOX_TAG" FSBL_REPO_URL="" FSBL_SOURCE_REPO_DIR=""
+
+  fsbl_set_default_repo_url || return 1
+  fsbl_checkout_source_repo || return 1
+  fsbl_apply_xtra_patches || return 1
+  bash "$FSBL_SCRIPT_DIR/barebox-build.sh" "$FSBL_SOURCE_REPO_DIR" "$BAREBOX_ARTIFACT" ||
+    fsbl_die "barebox-build.sh failed"
+  python3 "$FSBL_SCRIPT_DIR/k1-barebox-swap.py" \
+    "$base" "$FSBL_SOURCE_REPO_DIR/images/$BAREBOX_ARTIFACT" "$output" ||
+    fsbl_die "k1-barebox-swap.py failed"
+
+  BOOTLOADER_ARTIFACT_PATH="$output"
+  # The machine config's checksum is for the file before the swap.
+  BOOTLOADER_SOURCE_MODE="source"
+  BOOTLOADER_SHA1=""
+}
+
 fsbl_compare_source_vs_prebuilt() {
   local built_artifact="$1"
   local prebuilt_url=""
@@ -566,6 +588,9 @@ fsbl_get_artifact_steps() {
     fsbl_die "BOOTLOADER_ARTIFACT_PATH was not set by handler."
   [[ -f "${BOOTLOADER_ARTIFACT_PATH}" ]] ||
     fsbl_die "Bootloader artifact does not exist: ${BOOTLOADER_ARTIFACT_PATH}"
+  if [[ "${K1_BAREBOX:-false}" == true ]]; then
+    fsbl_swap_k1_barebox || return
+  fi
   fsbl_emit_artifact_metadata "$BOOTLOADER_ARTIFACT_PATH" || return
   fsbl_emit_next_step_commands "$BOOTLOADER_ARTIFACT_PATH" || return
   fsbl_log "Completed at: $(date)"

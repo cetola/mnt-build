@@ -16,3 +16,8 @@ is in `mnt-reform-defconfig`, which also enables `CONFIG_DRIVER_SPI_GPIO`.
 
 With both directories empty, `mnt-build barebox` builds plain upstream barebox
 with its `rockchip_v8_defconfig`. That has no image for MNT hardware.
+
+For the SpacemiT K1, `--bootloader barebox-source` keeps SPL and OpenSBI from
+the prebuilt `flash.bin` and replaces only U-Boot proper with barebox
+(`scripts/k1-barebox-swap.py`). It is built with
+`configs/barebox/mnt-reform-k1-defconfig`.

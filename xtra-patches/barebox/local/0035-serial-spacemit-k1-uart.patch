@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 18:00:00 -0800
+Subject: [PATCH] serial: ns16550: add SpacemiT K1 UART
+
+The K1 UART is XScale compatible and needs the unit enable bit set in the
+interrupt enable register. Add debug_ll support for it as well.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/include/asm/debug_ll.h |  5 +++++
+ common/Kconfig.debug_ll           |  9 +++++++++
+ drivers/serial/serial_ns16550.c   | 19 +++++++++++++++++++
+ 3 files changed, 33 insertions(+)
+
+diff --git a/arch/riscv/include/asm/debug_ll.h b/arch/riscv/include/asm/debug_ll.h
+index 34294b09..7d6302fc 100644
+--- a/arch/riscv/include/asm/debug_ll.h
++++ b/arch/riscv/include/asm/debug_ll.h
+@@ -29,6 +29,11 @@
+ #define DEBUG_LL_UART_CLK       (58982400  / 16)
+ #define DEBUG_LL_UART_SHIFT	0
+ #define DEBUG_LL_UART_IOSIZE8
++#elif defined CONFIG_DEBUG_SPACEMIT_K1
++#define DEBUG_LL_UART_ADDR	0xd4017000
++#define DEBUG_LL_UART_CLK       (14745600 / 16)
++#define DEBUG_LL_UART_SHIFT	2
++#define DEBUG_LL_UART_IOSIZE32
+ #elif defined CONFIG_DEBUG_SUN20I
+ #define DEBUG_LL_UART_ADDR	0x2500000
+ #define DEBUG_LL_UART_CLK       (24000000 / 16)
+diff --git a/common/Kconfig.debug_ll b/common/Kconfig.debug_ll
+index c6091979..0a89aa76 100644
+--- a/common/Kconfig.debug_ll
++++ b/common/Kconfig.debug_ll
+@@ -357,6 +357,15 @@ config DEBUG_LITEX
+ 	bool "LiteX serial port"
+ 	depends on SOC_LITEX
+ 
++config DEBUG_SPACEMIT_K1
++	bool "SpacemiT K1 UART0"
++	depends on RISCV
++	select DEBUG_LL_NS16550
++	help
++	  Say Y here if you want low-level debugging output on UART0 of
++	  the SpacemiT K1. The UART must already be set up by the
++	  previous boot stage.
++
+ config DEBUG_SUN20I
+ 	bool "Allwinner Sun20i ns16550 serial0 port"
+ 	depends on SOC_ALLWINNER_SUN20I
+diff --git a/drivers/serial/serial_ns16550.c b/drivers/serial/serial_ns16550.c
+index 27b984fe..adc031eb 100644
+--- a/drivers/serial/serial_ns16550.c
++++ b/drivers/serial/serial_ns16550.c
+@@ -222,6 +222,14 @@ static void ns16450_serial_init_port(struct console_device *cdev)
+ 	ns16550_serial_init_port(cdev);
+ }
+ 
++#define IER_XSCALE_UUE		0x40
++
++static void ns16550_xscale_init_port(struct console_device *cdev)
++{
++	ns16550_write(cdev, 0x00, lcr); /* select ier reg */
++	ns16550_write(cdev, IER_XSCALE_UUE, ier);
++}
++
+ #define omap_mdr1		8
+ 
+ static void ns16550_omap_init_port(struct console_device *cdev)
+@@ -398,6 +406,11 @@ static struct ns16550_drvdata ns16550_drvdata = {
+ 	.init_port = ns16550_serial_init_port,
+ };
+ 
++static __maybe_unused struct ns16550_drvdata spacemit_k1_drvdata = {
++	.init_port = ns16550_xscale_init_port,
++	.clk_default = 14745600,
++};
++
+ static __maybe_unused struct ns16550_drvdata omap_drvdata = {
+ 	.init_port = ns16550_omap_init_port,
+ #ifndef CONFIG_DRIVER_SERIAL_NS16550_OMAP_TTYS
+@@ -572,6 +585,12 @@ static int ns16550_probe(struct device *dev)
+ }
+ 
+ static struct of_device_id ns16550_serial_dt_ids[] = {
++#ifdef CONFIG_RISCV
++	{
++		.compatible = "spacemit,k1-uart",
++		.data = &spacemit_k1_drvdata,
++	},
++#endif
+ 	{
+ 		.compatible = "ns16450",
+ 		.data = &ns16450_drvdata,
+-- 
+2.43.0
+

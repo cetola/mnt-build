@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 18:00:00 -0800
+Subject: [PATCH] booti: RISC-V: place the initrd on a 2 MiB boundary
+
+Linux reserves memory up to the next 2 MiB boundary after the kernel and
+disables an initrd that overlaps it.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ common/booti.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/common/booti.c b/common/booti.c
+index 9b97a6f8..f0d45314 100644
+--- a/common/booti.c
++++ b/common/booti.c
+@@ -71,7 +71,10 @@ void *booti_load_image(struct image_data *data, phys_addr_t *oftree)
+ 	if (IS_ERR(os_res))
+ 		return ERR_CAST(os_res);
+ 
+-	image_end = PAGE_ALIGN(kernel + image_size);
++	if (IS_ENABLED(CONFIG_RISCV))
++		image_end = ALIGN(kernel + image_size, SZ_2M);
++	else
++		image_end = PAGE_ALIGN(kernel + image_size);
+ 
+ 	if (oftree) {
+ 		unsigned long devicetree;
+-- 
+2.43.0
+

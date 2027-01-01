@@ -70,6 +70,7 @@ INSTALLED_KERNEL_VERSION=""
 SELECTED_BOOTLOADER=""
 BAREBOX_PROJECT=""
 BAREBOX_TAG=""
+K1_BAREBOX=false
 
 # ============================================================================
 # Utility Functions
@@ -124,7 +125,7 @@ Options:
                             Default is uboot-prebuilt, except for sysimages without
                             U-Boot support (pocket-reform-system-rk3588s), which
                             default to barebox-source and refuse the uboot options.
-                            barebox-source is only available for RK3588/S sysimages
+                            barebox-source is only available for RK3588/S and K1 sysimages
                             (reform-next-system-rk3588, pocket-reform-system-rk3588,
                             pocket-reform-system-rk3588s).
   --distro <name>           Root filesystem distro. One of the directories under
@@ -247,6 +248,14 @@ parse_args() {
 apply_barebox_bootloader() {
   if [[ -z "${BAREBOX_PROJECT:-}" ]]; then
     die "--bootloader barebox-source: this sysimage does not support barebox (BAREBOX_PROJECT is unset)"
+  fi
+  # The K1 keeps SPL and OpenSBI from the prebuilt flash.bin. barebox only
+  # replaces U-Boot proper in it, once it has been fetched.
+  if [[ "$SYSIMAGE" == pocket-reform-system-spacemitk1 ]]; then
+    log "Replacing U-Boot proper with barebox: tag=${BAREBOX_TAG}"
+    BOOTLOADER_SOURCE_MODE="prebuilt"
+    K1_BAREBOX=true
+    return 0
   fi
   log "Switching to barebox bootloader: project=${BAREBOX_PROJECT} tag=${BAREBOX_TAG}"
   BOOTLOADER_PROJECT="${BAREBOX_PROJECT}"

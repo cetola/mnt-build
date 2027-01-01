@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 18:00:00 -0800
+Subject: [PATCH] RISC-V: spacemit-k1: detect the DRAM size
+
+The device tree from the previous stage lists 2 GiB. Read the size from
+the memory controller, as U-Boot does, and add the second bank.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/lib/Makefile      |  1 +
+ arch/riscv/lib/spacemit-k1.c | 51 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 52 insertions(+)
+
+diff --git a/arch/riscv/lib/Makefile b/arch/riscv/lib/Makefile
+index 69324808..7227fb11 100644
+--- a/arch/riscv/lib/Makefile
++++ b/arch/riscv/lib/Makefile
+@@ -10,3 +10,4 @@ obj-$(CONFIG_RISCV_SBI) += sbi.o
+ obj-$(CONFIG_CMD_RISCV_CPUINFO) += cpuinfo.o
+ obj-$(CONFIG_BOOTM) += bootm.o
+ obj-$(CONFIG_RISCV_UNWIND) += stacktrace.o
++obj-y += spacemit-k1.o
+diff --git a/arch/riscv/lib/spacemit-k1.c b/arch/riscv/lib/spacemit-k1.c
+new file mode 100644
+index 00000000..e4c68a3a
+--- /dev/null
++++ b/arch/riscv/lib/spacemit-k1.c
+@@ -0,0 +1,51 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/* DRAM size detection, based on U-Boot's arch/riscv/cpu/k1/dram.c */
++
++#include <common.h>
++#include <init.h>
++#include <io.h>
++#include <memory.h>
++#include <of.h>
++#include <linux/bitfield.h>
++#include <linux/sizes.h>
++
++#define K1_DDR_BASE		0xc0000000UL
++#define K1_DDR_CS0_MAP		0x200
++#define K1_DDR_CS1_MAP		0x208
++#define K1_DDR_CS_VALID		BIT(0)
++#define K1_DDR_CS_DENSITY	GENMASK(20, 16)
++
++#define K1_DDR_BANK1_BASE	0x100000000UL
++
++static u64 k1_ddr_cs_size(unsigned int reg)
++{
++	u32 val = readl(IOMEM(K1_DDR_BASE + reg));
++	u32 density = FIELD_GET(K1_DDR_CS_DENSITY, val);
++
++	if (!(val & K1_DDR_CS_VALID) || density < 0xd || density > 0x11)
++		return 0;
++
++	return (u64)SZ_512M << (density - 0xd);
++}
++
++static int k1_mem_init(void)
++{
++	struct memory_bank *bank;
++	u64 size;
++
++	if (!of_machine_is_compatible("spacemit,k1"))
++		return 0;
++
++	size = k1_ddr_cs_size(K1_DDR_CS0_MAP) + k1_ddr_cs_size(K1_DDR_CS1_MAP);
++	pr_info("spacemit-k1: %llu MiB of DRAM\n", size >> 20);
++
++	if (size <= SZ_2G)
++		return 0;
++
++	for_each_memory_bank(bank)
++		if (bank->res->start == K1_DDR_BANK1_BASE)
++			return 0;
++
++	return barebox_add_memory_bank("ram1", K1_DDR_BANK1_BASE, size - SZ_2G);
++}
++postmem_initcall(k1_mem_init);
+-- 
+2.43.0
+

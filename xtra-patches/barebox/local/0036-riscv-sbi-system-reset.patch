@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 18:00:00 -0800
+Subject: [PATCH] RISC-V: sbi: register a system reset handler
+
+Use the SBI SRST extension so that the reset command works.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/include/asm/sbi.h |  1 +
+ arch/riscv/lib/sbi.c         | 24 ++++++++++++++++++++++++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/arch/riscv/include/asm/sbi.h b/arch/riscv/include/asm/sbi.h
+index eb4018de..feb5cc4c 100644
+--- a/arch/riscv/include/asm/sbi.h
++++ b/arch/riscv/include/asm/sbi.h
+@@ -25,6 +25,7 @@ enum sbi_ext_id {
+ 	SBI_EXT_IPI = 0x735049,
+ 	SBI_EXT_RFENCE = 0x52464E43,
+ 	SBI_EXT_HSM = 0x48534D,
++	SBI_EXT_SRST = 0x53525354,
+ };
+ 
+ enum sbi_ext_base_fid {
+diff --git a/arch/riscv/lib/sbi.c b/arch/riscv/lib/sbi.c
+index a57c834b..c3d257b6 100644
+--- a/arch/riscv/lib/sbi.c
++++ b/arch/riscv/lib/sbi.c
+@@ -6,6 +6,9 @@
+  */
+ 
+ #include <asm/sbi.h>
++#include <common.h>
++#include <init.h>
++#include <restart.h>
+ #include <asm/system.h>
+ #include <linux/export.h>
+ #include <errno.h>
+@@ -74,3 +77,24 @@ int sbi_console_getchar(void)
+ {
+ 	return sbi_ecall(SBI_EXT_0_1_CONSOLE_GETCHAR, 0, 0, 0, 0, 0, 0, 0).error;
+ }
++
++#define SBI_SRST_SYSTEM_RESET		0
++#define SBI_SRST_TYPE_COLD_REBOOT	1
++
++static void __noreturn sbi_srst_restart(struct restart_handler *rst,
++					unsigned long flags)
++{
++	sbi_ecall(SBI_EXT_SRST, SBI_SRST_SYSTEM_RESET,
++		  SBI_SRST_TYPE_COLD_REBOOT, 0, 0, 0, 0, 0);
++	hang();
++}
++
++static int sbi_srst_init(void)
++{
++	if (sbi_ecall(SBI_EXT_BASE, SBI_EXT_BASE_PROBE_EXT, SBI_EXT_SRST,
++		      0, 0, 0, 0, 0).value <= 0)
++		return 0;
++
++	return restart_handler_register_fn("sbi-srst", sbi_srst_restart);
++}
++device_initcall(sbi_srst_init);
+-- 
+2.43.0
+
