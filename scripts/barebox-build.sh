@@ -56,6 +56,7 @@ fi
 
 if [[ -f "$SRC/arch/arm/boards/mnt-reform2-rk3588/Makefile" ]]; then
   cp "$ROOT/configs/barebox/mnt-reform-defconfig" "$SRC/.config"
+  make -C "$SRC" olddefconfig
 else
   make -C "$SRC" rockchip_v8_defconfig
 fi

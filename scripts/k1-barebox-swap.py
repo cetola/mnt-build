@@ -76,6 +76,8 @@ def main() -> None:
     if len(flash) < ITB_OFFSET + 40 or struct.unpack_from(">I", flash, ITB_OFFSET)[0] != FDT_MAGIC:
         die(f"no FIT image at {ITB_OFFSET:#x} in {sys.argv[1]}")
     size = struct.unpack_from(">I", flash, ITB_OFFSET + 4)[0]
+    if len(flash) < ITB_OFFSET + size:
+        die(f"{sys.argv[1]} is truncated: the FIT image does not fit in it")
     if any(flash[ITB_OFFSET + size:]):
         die("data follows the FIT image and would be lost")
 

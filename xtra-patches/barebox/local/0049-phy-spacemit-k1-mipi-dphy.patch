@@ -11,8 +11,8 @@ Signed-off-by: Stephano Cetola <stephano@cetola.net>
  drivers/phy/Makefile                    |   1 +
  drivers/phy/spacemit/Kconfig            |   7 +
  drivers/phy/spacemit/Makefile           |   1 +
- drivers/phy/spacemit/phy-k1-mipi-dphy.c | 255 ++++++++++++++++++++++++
- 5 files changed, 266 insertions(+)
+ drivers/phy/spacemit/phy-k1-mipi-dphy.c | 259 ++++++++++++++++++++++++
+ 5 files changed, 270 insertions(+)
  create mode 100644 drivers/phy/spacemit/Kconfig
  create mode 100644 drivers/phy/spacemit/Makefile
  create mode 100644 drivers/phy/spacemit/phy-k1-mipi-dphy.c
@@ -59,10 +59,10 @@ index 0000000000..83cb8ab8a4
 +obj-$(CONFIG_PHY_SPACEMIT_K1_MIPI_DPHY) += phy-k1-mipi-dphy.o
 diff --git a/drivers/phy/spacemit/phy-k1-mipi-dphy.c b/drivers/phy/spacemit/phy-k1-mipi-dphy.c
 new file mode 100644
-index 0000000000..ec61be98e0
+index 0000000000..fcc31e7a56
 --- /dev/null
 +++ b/drivers/phy/spacemit/phy-k1-mipi-dphy.c
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,259 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * SpacemiT K1 MIPI D-PHY, based on Linux's phy-k1-mipi-dphy.c
@@ -168,7 +168,11 @@ index 0000000000..ec61be98e0
 +	if (ret)
 +		return ret;
 +
-+	return clk_enable(dphy->esc_clk);
++	ret = clk_enable(dphy->esc_clk);
++	if (ret)
++		clk_disable(dphy->bus_clk);
++
++	return ret;
 +}
 +
 +static int k1_dphy_exit(struct phy *phy)

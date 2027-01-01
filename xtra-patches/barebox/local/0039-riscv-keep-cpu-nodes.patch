@@ -1,57 +1,57 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Thu, 31 Dec 2026 18:00:00 -0800
-Subject: [PATCH] RISC-V: do not delete the other harts from the kernel device tree
+Subject: [PATCH] RISC-V: do not delete the other harts from the kernel device
+ tree
 
 Linux starts the other harts itself through SBI HSM. Deleting the nodes
 left the K1 with one of its eight cores.
 
+Without HSM nothing would start them, so still delete the nodes then.
+
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
- arch/riscv/cpu/core.c | 23 +----------------------
- 1 file changed, 1 insertion(+), 22 deletions(-)
+ arch/riscv/cpu/core.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
 
 diff --git a/arch/riscv/cpu/core.c b/arch/riscv/cpu/core.c
-index b30b788a..06668c7f 100644
+index b30b788ade..15f7047f77 100644
 --- a/arch/riscv/cpu/core.c
 +++ b/arch/riscv/cpu/core.c
-@@ -52,27 +52,6 @@ static s64 hartid;
+@@ -22,6 +22,7 @@
+ #include <asm-generic/memory_layout.h>
+ #include <globalvar.h>
+ #include <magicvar.h>
++#include <asm/sbi.h>
+ #include <asm/system.h>
+ #include <asm/irq.h>
+ #include <io.h>
+@@ -73,6 +74,15 @@ static int riscv_fixup_cpus(struct device_node *root, void *context)
+ 	return 0;
+ }
  
- BAREBOX_MAGICVAR(global.hartid, "RISC-V hartid");
- 
--static int riscv_fixup_cpus(struct device_node *root, void *context)
--{
--	struct device_node *cpus_node, *np, *tmp;
--
--	cpus_node = of_find_node_by_name_address(root, "cpus");
--	if (!cpus_node)
--		return 0;
--
--	for_each_child_of_node_safe(cpus_node, tmp, np) {
--		u32 cpu_index;
--
--		if (of_property_read_u32(np, "reg", &cpu_index))
--			continue;
--
--		if (cpu_index != hartid)
--			of_delete_node(np);
--	}
--
--	return 0;
--}
--
++static bool riscv_has_hsm(void)
++{
++	if (!IS_ENABLED(CONFIG_RISCV_SBI) || riscv_mode() != RISCV_S_MODE)
++		return false;
++
++	return sbi_ecall(SBI_EXT_BASE, SBI_EXT_BASE_PROBE_EXT, SBI_EXT_HSM,
++			 0, 0, 0, 0, 0).value > 0;
++}
++
  static int riscv_probe(struct device *parent)
  {
  	int ret;
-@@ -104,7 +83,7 @@ static int riscv_probe(struct device *parent)
+@@ -104,6 +114,9 @@ static int riscv_probe(struct device *parent)
  	if (hartid >= 0)
  		globalvar_add_simple_uint64("hartid", &hartid, "%llu");
  
--	return of_register_fixup(riscv_fixup_cpus, NULL);
-+	return 0;
++	if (riscv_has_hsm())
++		return 0;
++
+ 	return of_register_fixup(riscv_fixup_cpus, NULL);
  }
  
- static struct of_device_id riscv_dt_ids[] = {
 -- 
-2.43.0
+2.98.0
 

@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Fri, 1 Jan 2027 10:42:38 -0800
+Subject: [PATCH] RISC-V: order MMIO accesses against memory
+
+readl() and writel() had no barriers. RISC-V does not order a store to memory
+against a later store to a device without a fence, and uncached memory is no
+exception. The EHCI driver could start the controller before its descriptors
+are visible to it. Use the same fences as Linux.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/include/asm/io.h | 53 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 53 insertions(+)
+
+diff --git a/arch/riscv/include/asm/io.h b/arch/riscv/include/asm/io.h
+index 76d66c0a3b..4bb8a6ea33 100644
+--- a/arch/riscv/include/asm/io.h
++++ b/arch/riscv/include/asm/io.h
+@@ -5,6 +5,59 @@
+ 
+ #define IO_SPACE_LIMIT 0
+ 
++#include <asm/barrier.h>
++#include <asm/byteorder.h>
++
++#define readb(addr) ({				\
++	u8 __v = __raw_readb(addr);	\
++	RISCV_FENCE(i, ir);				\
++	__v;						\
++})
++
++#define writeb(v, addr) ({				\
++	RISCV_FENCE(w, o);				\
++	__raw_writeb(v, addr);		\
++	(void)0;					\
++})
++
++#define readw(addr) ({				\
++	u16 __v = __le16_to_cpu(__raw_readw(addr));	\
++	RISCV_FENCE(i, ir);				\
++	__v;						\
++})
++
++#define writew(v, addr) ({				\
++	RISCV_FENCE(w, o);				\
++	__raw_writew(__cpu_to_le16(v), addr);		\
++	(void)0;					\
++})
++
++#define readl(addr) ({				\
++	u32 __v = __le32_to_cpu(__raw_readl(addr));	\
++	RISCV_FENCE(i, ir);				\
++	__v;						\
++})
++
++#define writel(v, addr) ({				\
++	RISCV_FENCE(w, o);				\
++	__raw_writel(__cpu_to_le32(v), addr);		\
++	(void)0;					\
++})
++
++#ifdef CONFIG_64BIT
++#define readq(addr) ({				\
++	u64 __v = __le64_to_cpu(__raw_readq(addr));	\
++	RISCV_FENCE(i, ir);				\
++	__v;						\
++})
++
++#define writeq(v, addr) ({				\
++	RISCV_FENCE(w, o);				\
++	__raw_writeq(__cpu_to_le64(v), addr);		\
++	(void)0;					\
++})
++#endif
++
+ #include <asm-generic/io.h>
+ 
+ #endif /* __ASM_RISCV_IO_H */
+-- 
+2.98.0
+

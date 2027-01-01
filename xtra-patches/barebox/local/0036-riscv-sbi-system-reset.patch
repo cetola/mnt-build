@@ -8,11 +8,11 @@ Use the SBI SRST extension so that the reset command works.
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
  arch/riscv/include/asm/sbi.h |  1 +
- arch/riscv/lib/sbi.c         | 24 ++++++++++++++++++++++++
- 2 files changed, 25 insertions(+)
+ arch/riscv/lib/sbi.c         | 27 +++++++++++++++++++++++++++
+ 2 files changed, 28 insertions(+)
 
 diff --git a/arch/riscv/include/asm/sbi.h b/arch/riscv/include/asm/sbi.h
-index eb4018de..feb5cc4c 100644
+index eb4018de38..feb5cc4c63 100644
 --- a/arch/riscv/include/asm/sbi.h
 +++ b/arch/riscv/include/asm/sbi.h
 @@ -25,6 +25,7 @@ enum sbi_ext_id {
@@ -24,7 +24,7 @@ index eb4018de..feb5cc4c 100644
  
  enum sbi_ext_base_fid {
 diff --git a/arch/riscv/lib/sbi.c b/arch/riscv/lib/sbi.c
-index a57c834b..c3d257b6 100644
+index a57c834b41..3ddaa703b5 100644
 --- a/arch/riscv/lib/sbi.c
 +++ b/arch/riscv/lib/sbi.c
 @@ -6,6 +6,9 @@
@@ -37,7 +37,7 @@ index a57c834b..c3d257b6 100644
  #include <asm/system.h>
  #include <linux/export.h>
  #include <errno.h>
-@@ -74,3 +77,24 @@ int sbi_console_getchar(void)
+@@ -74,3 +77,27 @@ int sbi_console_getchar(void)
  {
  	return sbi_ecall(SBI_EXT_0_1_CONSOLE_GETCHAR, 0, 0, 0, 0, 0, 0, 0).error;
  }
@@ -55,6 +55,9 @@ index a57c834b..c3d257b6 100644
 +
 +static int sbi_srst_init(void)
 +{
++	if (riscv_mode() != RISCV_S_MODE)
++		return 0;
++
 +	if (sbi_ecall(SBI_EXT_BASE, SBI_EXT_BASE_PROBE_EXT, SBI_EXT_SRST,
 +		      0, 0, 0, 0, 0).value <= 0)
 +		return 0;
@@ -63,5 +66,5 @@ index a57c834b..c3d257b6 100644
 +}
 +device_initcall(sbi_srst_init);
 -- 
-2.43.0
+2.98.0
 

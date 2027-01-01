@@ -482,6 +482,11 @@ fsbl_swap_k1_barebox() {
   local BOOTLOADER_PROJECT="$BAREBOX_PROJECT" UBOOT_REPO_URL="" FSBL_PATCHES_SUBDIR="barebox"
   local FSBL_RESOLVED_REF="$BAREBOX_TAG" FSBL_REPO_URL="" FSBL_SOURCE_REPO_DIR=""
 
+  if [[ -n "${BOOTLOADER_SHA1:-}" ]] &&
+    ! echo "$BOOTLOADER_SHA1  $base" | sha1sum --check --status -; then
+    fsbl_die "Prebuilt bootloader checksum mismatch (expected $BOOTLOADER_SHA1): $base"
+  fi
+
   fsbl_set_default_repo_url || return 1
   fsbl_checkout_source_repo || return 1
   fsbl_apply_xtra_patches || return 1

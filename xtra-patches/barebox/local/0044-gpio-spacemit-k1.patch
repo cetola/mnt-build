@@ -13,8 +13,8 @@ Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
  drivers/gpio/Kconfig            |   7 ++
  drivers/gpio/Makefile           |   1 +
- drivers/gpio/gpio-spacemit-k1.c | 184 ++++++++++++++++++++++++++++++++
- 3 files changed, 192 insertions(+)
+ drivers/gpio/gpio-spacemit-k1.c | 187 ++++++++++++++++++++++++++++++++
+ 3 files changed, 195 insertions(+)
  create mode 100644 drivers/gpio/gpio-spacemit-k1.c
 
 diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
@@ -46,10 +46,10 @@ index 218e229ab2..a96fc21fa9 100644
 +obj-$(CONFIG_GPIO_SPACEMIT_K1)	+= gpio-spacemit-k1.o
 diff --git a/drivers/gpio/gpio-spacemit-k1.c b/drivers/gpio/gpio-spacemit-k1.c
 new file mode 100644
-index 0000000000..04c17b4a00
+index 0000000000..ff2e1585cf
 --- /dev/null
 +++ b/drivers/gpio/gpio-spacemit-k1.c
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,187 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * SpacemiT K1 GPIO, based on Linux's gpio-spacemit-k1.c and pinctrl-k1.c
@@ -127,6 +127,9 @@ index 0000000000..04c17b4a00
 +{
 +	void __iomem *pad = to_k1_gpio(chip)->pads + k1_pad_index(gpio) * 4;
 +	u32 val = readl(pad) & ~K1_PAD_MUX;
++
++	if (gpio == 93 || gpio == 94)
++		return -EBUSY;
 +
 +	writel(val | k1_gpio_pad_mux(gpio), pad);
 +

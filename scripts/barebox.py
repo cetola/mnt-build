@@ -248,16 +248,19 @@ class BareboxManager:
         )
 
     def build(self, sysimage: str) -> int:
-        print("[barebox] Checking build prerequisites ...", flush=True)
-        missing = common.missing_prerequisites(self._BUILD_PREREQS, "aarch64-linux-gnu-")
-        if missing:
-            common.print_missing_prerequisites("[barebox]", missing)
-            return 1
-
         info = self.get_info(sysimage)
         if not info.project:
             print(f"[barebox] barebox is not supported for sysimage '{sysimage}'",
                   file=sys.stderr)
+            return 1
+
+        print("[barebox] Checking build prerequisites ...", flush=True)
+        cross_compile = "aarch64-linux-gnu-"
+        if info.artifact.endswith("-k1.img"):
+            cross_compile = os.environ.get("K1_CROSS_COMPILE", "riscv64-linux-gnu-")
+        missing = common.missing_prerequisites(self._BUILD_PREREQS, cross_compile)
+        if missing:
+            common.print_missing_prerequisites("[barebox]", missing)
             return 1
 
         start_time = time.monotonic()
