@@ -1,0 +1,239 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 21:00:00 -0800
+Subject: [PATCH] gpio: add SpacemiT K1 driver
+
+Based on Linux's gpio-spacemit-k1.c and pinctrl-k1.c. Requesting a pin also
+selects its GPIO function, as there is no pin controller driver.
+
+Do not use pins 93 and 94 as GPIOs: OpenSBI drives the I2C bus on them to
+reach the PMIC, and cannot reset the board without it.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/gpio/Kconfig            |   7 ++
+ drivers/gpio/Makefile           |   1 +
+ drivers/gpio/gpio-spacemit-k1.c | 184 ++++++++++++++++++++++++++++++++
+ 3 files changed, 192 insertions(+)
+ create mode 100644 drivers/gpio/gpio-spacemit-k1.c
+
+diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
+index 4df5d92800..5c0ff62fbe 100644
+--- a/drivers/gpio/Kconfig
++++ b/drivers/gpio/Kconfig
+@@ -265,6 +265,13 @@ config GPIO_MICROCHIP_SGPIO
+ 	  used on the sparx5 / LAN969X switch SoCs to drive LED chains and
+ 	  per-port signals (SFP TX-disable, presence, etc.).
+ 
++config GPIO_SPACEMIT_K1
++	bool "SpacemiT K1 GPIO support"
++	depends on RISCV || COMPILE_TEST
++	depends on OFDEVICE
++	help
++	  GPIO controller of the SpacemiT K1 SoC.
++
+ endmenu
+ 
+ endif
+diff --git a/drivers/gpio/Makefile b/drivers/gpio/Makefile
+index 218e229ab2..a96fc21fa9 100644
+--- a/drivers/gpio/Makefile
++++ b/drivers/gpio/Makefile
+@@ -34,3 +34,4 @@ obj-$(CONFIG_GPIO_ZYNQ)		+= gpio-zynq.o
+ obj-$(CONFIG_GPIO_LATCH)	+= gpio-latch.o
+ obj-$(CONFIG_GPIO_INTEL)	+= gpio-intel.o
+ obj-$(CONFIG_GPIO_MICROCHIP_SGPIO) += gpio-microchip-sgpio.o
++obj-$(CONFIG_GPIO_SPACEMIT_K1)	+= gpio-spacemit-k1.o
+diff --git a/drivers/gpio/gpio-spacemit-k1.c b/drivers/gpio/gpio-spacemit-k1.c
+new file mode 100644
+index 0000000000..04c17b4a00
+--- /dev/null
++++ b/drivers/gpio/gpio-spacemit-k1.c
+@@ -0,0 +1,184 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K1 GPIO, based on Linux's gpio-spacemit-k1.c and pinctrl-k1.c
++ *
++ * Copyright (C) 2023-2025 SpacemiT (Hangzhou) Technology Co. Ltd
++ * Copyright (C) 2025 Yixun Lan <dlan@gentoo.org>
++ */
++
++#include <common.h>
++#include <driver.h>
++#include <gpio.h>
++#include <init.h>
++#include <io.h>
++#include <of.h>
++#include <of_address.h>
++#include <linux/bitfield.h>
++
++#define K1_GPLR		0x00
++#define K1_GPDR		0x0c
++#define K1_GPSR		0x18
++#define K1_GPCR		0x24
++#define K1_GSDR		0x54
++#define K1_GCDR		0x60
++
++#define K1_PAD_MUX	GENMASK(2, 0)
++
++struct k1_gpio {
++	struct gpio_chip chip;
++	void __iomem *regs;
++	void __iomem *pads;
++};
++
++static const unsigned int k1_bank_offsets[] = { 0x0, 0x4, 0x8, 0x100 };
++
++static struct k1_gpio *to_k1_gpio(struct gpio_chip *chip)
++{
++	return container_of(chip, struct k1_gpio, chip);
++}
++
++static void __iomem *k1_gpio_reg(struct gpio_chip *chip, unsigned int gpio,
++				 unsigned int reg)
++{
++	return to_k1_gpio(chip)->regs + k1_bank_offsets[gpio / 32] + reg;
++}
++
++static unsigned int k1_pad_index(unsigned int gpio)
++{
++	static const u8 scattered[] = { 93, 92, 91, 90, 95, 94 };
++
++	if (gpio <= 85)
++		return gpio + 1;
++	if (gpio <= 92)
++		return gpio + 37;
++	if (gpio <= 97)
++		return gpio + 24;
++	if (gpio <= 103)
++		return scattered[gpio - 98];
++	if (gpio <= 110)
++		return gpio + 6;
++
++	return gpio + 20;
++}
++
++static u32 k1_gpio_pad_mux(unsigned int gpio)
++{
++	if ((gpio >= 70 && gpio <= 73) || (gpio >= 93 && gpio <= 103))
++		return 1;
++	if (gpio >= 104 && gpio <= 109)
++		return 4;
++
++	return 0;
++}
++
++static int k1_gpio_request(struct gpio_chip *chip, unsigned int gpio)
++{
++	void __iomem *pad = to_k1_gpio(chip)->pads + k1_pad_index(gpio) * 4;
++	u32 val = readl(pad) & ~K1_PAD_MUX;
++
++	writel(val | k1_gpio_pad_mux(gpio), pad);
++
++	return 0;
++}
++
++static int k1_gpio_direction_input(struct gpio_chip *chip, unsigned int gpio)
++{
++	writel(BIT(gpio % 32), k1_gpio_reg(chip, gpio, K1_GCDR));
++
++	return 0;
++}
++
++static int k1_gpio_set(struct gpio_chip *chip, unsigned int gpio, int value)
++{
++	writel(BIT(gpio % 32),
++	       k1_gpio_reg(chip, gpio, value ? K1_GPSR : K1_GPCR));
++
++	return 0;
++}
++
++static int k1_gpio_direction_output(struct gpio_chip *chip, unsigned int gpio,
++				    int value)
++{
++	k1_gpio_set(chip, gpio, value);
++	writel(BIT(gpio % 32), k1_gpio_reg(chip, gpio, K1_GSDR));
++
++	return 0;
++}
++
++static int k1_gpio_get_direction(struct gpio_chip *chip, unsigned int gpio)
++{
++	return readl(k1_gpio_reg(chip, gpio, K1_GPDR)) & BIT(gpio % 32) ?
++		GPIOF_DIR_OUT : GPIOF_DIR_IN;
++}
++
++static int k1_gpio_get(struct gpio_chip *chip, unsigned int gpio)
++{
++	return !!(readl(k1_gpio_reg(chip, gpio, K1_GPLR)) & BIT(gpio % 32));
++}
++
++static int k1_gpio_of_xlate(struct gpio_chip *chip,
++			    const struct of_phandle_args *spec, u32 *flags)
++{
++	unsigned int gpio = spec->args[0] * 32 + spec->args[1];
++
++	if (spec->args_count < 3 || gpio >= chip->ngpio)
++		return -EINVAL;
++
++	if (flags)
++		*flags = spec->args[2];
++
++	return chip->base + gpio;
++}
++
++static struct gpio_ops k1_gpio_ops = {
++	.request = k1_gpio_request,
++	.direction_input = k1_gpio_direction_input,
++	.direction_output = k1_gpio_direction_output,
++	.get_direction = k1_gpio_get_direction,
++	.get = k1_gpio_get,
++	.set = k1_gpio_set,
++	.of_xlate = k1_gpio_of_xlate,
++};
++
++static int k1_gpio_probe(struct device *dev)
++{
++	struct of_phandle_args range;
++	struct k1_gpio *k1;
++	int ret;
++
++	k1 = xzalloc(sizeof(*k1));
++
++	k1->regs = dev_request_mem_region(dev, 0);
++	if (IS_ERR(k1->regs))
++		return PTR_ERR(k1->regs);
++
++	ret = of_parse_phandle_with_fixed_args(dev->of_node, "gpio-ranges",
++					       4, 0, &range);
++	if (ret)
++		return ret;
++
++	k1->pads = of_iomap(range.np, 0);
++	if (!k1->pads)
++		return -ENOMEM;
++
++	k1->chip.dev = dev;
++	k1->chip.ops = &k1_gpio_ops;
++	k1->chip.base = -1;
++	k1->chip.ngpio = 128;
++	k1->chip.of_gpio_n_cells = 3;
++
++	return gpiochip_add(&k1->chip);
++}
++
++static const struct of_device_id k1_gpio_dt_ids[] = {
++	{ .compatible = "spacemit,k1-gpio" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, k1_gpio_dt_ids);
++
++static struct driver k1_gpio_driver = {
++	.name = "gpio-spacemit-k1",
++	.probe = k1_gpio_probe,
++	.of_compatible = DRV_OF_COMPAT(k1_gpio_dt_ids),
++};
++coredevice_platform_driver(k1_gpio_driver);
+-- 
+2.98.0
+

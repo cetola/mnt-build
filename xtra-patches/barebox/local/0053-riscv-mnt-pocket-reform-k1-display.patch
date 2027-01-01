@@ -1,0 +1,234 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 21:00:00 -0800
+Subject: [PATCH] RISC-V: mnt-pocket-reform-k1: show the console on the display
+
+The device tree from U-Boot does not describe the display. Add it with an
+overlay, and show the console on it, rotated to landscape.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ arch/riscv/Kconfig.socs                       |   9 ++
+ arch/riscv/boards/Makefile                    |   1 +
+ .../boards/mnt-pocket-reform-k1/Makefile      |   6 ++
+ .../riscv/boards/mnt-pocket-reform-k1/board.c |  46 ++++++++
+ .../boards/mnt-pocket-reform-k1/display.dtso  | 100 ++++++++++++++++++
+ .../mnt-pocket-reform-k1/env/init/fbconsole   |   7 ++
+ 6 files changed, 169 insertions(+)
+ create mode 100644 arch/riscv/boards/mnt-pocket-reform-k1/Makefile
+ create mode 100644 arch/riscv/boards/mnt-pocket-reform-k1/board.c
+ create mode 100644 arch/riscv/boards/mnt-pocket-reform-k1/display.dtso
+ create mode 100644 arch/riscv/boards/mnt-pocket-reform-k1/env/init/fbconsole
+
+diff --git a/arch/riscv/Kconfig.socs b/arch/riscv/Kconfig.socs
+index 0d9984dd28..c19ce9191c 100644
+--- a/arch/riscv/Kconfig.socs
++++ b/arch/riscv/Kconfig.socs
+@@ -151,3 +151,12 @@ config BOARD_LITEX_LINUX
+ 	def_bool y
+ 
+ endmenu
++
++config BOARD_MNT_POCKET_REFORM_K1
++	bool "MNT Pocket Reform with BPI-CM6 K1 module"
++	depends on ARCH_RV64I
++	depends on OFDEVICE
++	select OF_OVERLAY
++	help
++	  Adds the display to the device tree that the previous boot stage
++	  hands to barebox on the MNT Pocket Reform with a SpacemiT K1.
+diff --git a/arch/riscv/boards/Makefile b/arch/riscv/boards/Makefile
+index df16d38496..a58148d94e 100644
+--- a/arch/riscv/boards/Makefile
++++ b/arch/riscv/boards/Makefile
+@@ -5,3 +5,4 @@ obj-$(CONFIG_BOARD_HIFIVE)		+= hifive/
+ obj-$(CONFIG_BOARD_BEAGLEV)		+= beaglev/
+ obj-$(CONFIG_BOARD_LITEX_LINUX)		+= litex-linux/
+ obj-$(CONFIG_BOARD_RISCVEMU)		+= riscvemu/
++obj-$(CONFIG_BOARD_MNT_POCKET_REFORM_K1) += mnt-pocket-reform-k1/
+diff --git a/arch/riscv/boards/mnt-pocket-reform-k1/Makefile b/arch/riscv/boards/mnt-pocket-reform-k1/Makefile
+new file mode 100644
+index 0000000000..b656ad19bc
+--- /dev/null
++++ b/arch/riscv/boards/mnt-pocket-reform-k1/Makefile
+@@ -0,0 +1,6 @@
++# SPDX-License-Identifier: GPL-2.0-only
++
++obj-y += board.o
++obj-y += display.dtbo.o
++
++clean-files := *.dtbo *.dtbo.S .*.dtso
+diff --git a/arch/riscv/boards/mnt-pocket-reform-k1/board.c b/arch/riscv/boards/mnt-pocket-reform-k1/board.c
+new file mode 100644
+index 0000000000..1ce029660f
+--- /dev/null
++++ b/arch/riscv/boards/mnt-pocket-reform-k1/board.c
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: GPL-2.0-only
++#include <common.h>
++#include <init.h>
++#include <of.h>
++
++extern char __dtbo_display_start[];
++
++static int k1_add_symbol(struct device_node *symbols, const char *label,
++			 struct device_node *np)
++{
++	if (!np)
++		return -ENOENT;
++
++	of_node_create_phandle(np);
++
++	return of_property_write_string(symbols, label, np->full_name);
++}
++
++static int mnt_pocket_reform_k1_display(void)
++{
++	struct device_node *symbols, *sc, *pmic, *ldo;
++	int ret = 0;
++
++	if (!of_machine_is_compatible("mntre,pocket-reform-bpi-cm6"))
++		return 0;
++
++	sc = of_find_compatible_node(NULL, NULL, "mntre,system-controller");
++	pmic = of_find_compatible_node(NULL, NULL, "spacemit,p1");
++	ldo = pmic ? of_get_child_by_name(pmic, "regulators") : NULL;
++	ldo = ldo ? of_get_child_by_name(ldo, "dldo1") : NULL;
++
++	symbols = of_create_node(of_get_root_node(), "/__symbols__");
++	ret |= k1_add_symbol(symbols, "syscon_apmu",
++			     of_find_compatible_node(NULL, NULL, "spacemit,k1-syscon-apmu"));
++	ret |= k1_add_symbol(symbols, "gpio",
++			     of_find_compatible_node(NULL, NULL, "spacemit,k1-gpio"));
++	ret |= k1_add_symbol(symbols, "mnt_sc", sc);
++	ret |= k1_add_symbol(symbols, "mnt_sc_backlight",
++			     sc ? of_get_child_by_name(sc, "backlight") : NULL);
++	ret |= k1_add_symbol(symbols, "reg_dsi_1v2", ldo);
++	if (ret)
++		return -ENOENT;
++
++	return of_overlay_apply_dtbo(of_get_root_node(), __dtbo_display_start);
++}
++postcore_initcall(mnt_pocket_reform_k1_display);
+diff --git a/arch/riscv/boards/mnt-pocket-reform-k1/display.dtso b/arch/riscv/boards/mnt-pocket-reform-k1/display.dtso
+new file mode 100644
+index 0000000000..b79932d407
+--- /dev/null
++++ b/arch/riscv/boards/mnt-pocket-reform-k1/display.dtso
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/dts-v1/;
++/plugin/;
++
++#include <dt-bindings/clock/spacemit,k1-syscon.h>
++
++#define K1_PMDOMAIN_LCD		2
++
++&{/soc} {
++	#address-cells = <2>;
++	#size-cells = <2>;
++
++	display-controller@c0340000 {
++		compatible = "spacemit,k1-dpu";
++		reg = <0x0 0xc0340000 0x0 0x2a000>;
++		clocks = <&syscon_apmu CLK_DPU_PXCLK>,
++			 <&syscon_apmu CLK_DPU_MCLK>,
++			 <&syscon_apmu CLK_DPU_HCLK>,
++			 <&syscon_apmu CLK_DPU_ESC>;
++		clock-names = "pixel", "core", "bus", "esc";
++		resets = <&syscon_apmu RESET_MIPI>,
++			 <&syscon_apmu RESET_DPU_HCLK>,
++			 <&syscon_apmu RESET_DPU_MCLK>,
++			 <&syscon_apmu RESET_DPU_ESC>;
++		power-domains = <&syscon_apmu K1_PMDOMAIN_LCD>;
++
++		port {
++			dpu_out: endpoint {
++				remote-endpoint = <&dsi_in>;
++			};
++		};
++	};
++
++	dsi@d421a800 {
++		compatible = "spacemit,k1-mipi-dsi";
++		reg = <0x0 0xd421a800 0x0 0x180>;
++		clocks = <&syscon_apmu CLK_DPU_HCLK>,
++			 <&syscon_apmu CLK_DPU_MCLK>,
++			 <&syscon_apmu CLK_DPU_ESC>;
++		clock-names = "bus", "core", "esc";
++		resets = <&syscon_apmu RESET_MIPI>,
++			 <&syscon_apmu RESET_DPU_HCLK>,
++			 <&syscon_apmu RESET_DPU_MCLK>,
++			 <&syscon_apmu RESET_DPU_ESC>;
++		power-domains = <&syscon_apmu K1_PMDOMAIN_LCD>;
++		phys = <&mipi_dphy>;
++		phy-names = "dphy";
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		panel@0 {
++			compatible = "mntre,pocket-reform-panel";
++			reg = <0>;
++			reset-gpios = <&mnt_sc 0 1>;
++			dispv2-gpios = <&mnt_sc 8 0>;
++			enable-gpios = <&gpio 2 7 0>;
++			backlight = <&mnt_sc_backlight>;
++
++			port {
++				panel_in: endpoint {
++					remote-endpoint = <&dsi_out>;
++				};
++			};
++		};
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@0 {
++				reg = <0>;
++
++				dsi_in: endpoint {
++					remote-endpoint = <&dpu_out>;
++				};
++			};
++
++			port@1 {
++				reg = <1>;
++
++				dsi_out: endpoint {
++					remote-endpoint = <&panel_in>;
++				};
++			};
++		};
++	};
++
++	mipi_dphy: phy@d421a980 {
++		compatible = "spacemit,k1-mipi-dphy";
++		reg = <0x0 0xd421a980 0x0 0x80>;
++		clocks = <&syscon_apmu CLK_DPU_HCLK>,
++			 <&syscon_apmu CLK_DPU_ESC>,
++			 <&syscon_apmu CLK_DPU_BIT>;
++		clock-names = "bus", "esc", "hs";
++		resets = <&syscon_apmu RESET_MIPI>;
++		power-domains = <&syscon_apmu K1_PMDOMAIN_LCD>;
++		avdd12-supply = <&reg_dsi_1v2>;
++		#phy-cells = <0>;
++	};
++};
+diff --git a/arch/riscv/boards/mnt-pocket-reform-k1/env/init/fbconsole b/arch/riscv/boards/mnt-pocket-reform-k1/env/init/fbconsole
+new file mode 100644
+index 0000000000..96fb0991f7
+--- /dev/null
++++ b/arch/riscv/boards/mnt-pocket-reform-k1/env/init/fbconsole
+@@ -0,0 +1,7 @@
++#!/bin/sh
++
++if [ -e /dev/fb0 ]; then
++	fbconsole0.rotation=270
++	fbconsole0.font=TER16x32
++	fbconsole0.active=oe
++fi
+-- 
+2.98.0
+

@@ -127,7 +127,8 @@ Options:
                             default to barebox-source and refuse the uboot options.
                             barebox-source is only available for RK3588/S and K1 sysimages
                             (reform-next-system-rk3588, pocket-reform-system-rk3588,
-                            pocket-reform-system-rk3588s).
+                            pocket-reform-system-rk3588s,
+                            pocket-reform-system-spacemitk1).
   --distro <name>           Root filesystem distro. One of the directories under
                             scripts/distros/ (default: arch, or archriscv for
                             riscv64 sysimages).

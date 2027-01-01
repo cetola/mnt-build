@@ -1,0 +1,704 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 21:00:00 -0800
+Subject: [PATCH] video: add SpacemiT K1 MIPI DSI host driver
+
+Based on Linux's spacemit-k1-dsi.c.
+
+Power the display block down when the link goes down. The resets do not clear
+all of its state, and without this Linux gets no answer from the panel and no
+vertical blanks after barebox has used the display.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/video/Kconfig           |  11 +
+ drivers/video/Makefile          |   1 +
+ drivers/video/spacemit-k1-dsi.c | 647 ++++++++++++++++++++++++++++++++
+ 3 files changed, 659 insertions(+)
+ create mode 100644 drivers/video/spacemit-k1-dsi.c
+
+diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
+index 8d6d5d9b48..70abe12c49 100644
+--- a/drivers/video/Kconfig
++++ b/drivers/video/Kconfig
+@@ -322,4 +322,15 @@ config DRIVER_VIDEO_DW_HDMI_QP
+ 	  controller. To make use of this driver you need platform specific
+ 	  glue code to be selected as well.
+ 
++config DRIVER_VIDEO_SPACEMIT_K1_DSI
++	bool "SpacemiT K1 MIPI DSI host"
++	depends on RISCV || COMPILE_TEST
++	depends on OFDEVICE
++	depends on PM_GENERIC_DOMAINS
++	select DRIVER_VIDEO_MIPI_DSI
++	select VIDEO_VPL
++	select CRC_CCITT
++	help
++	  MIPI DSI host controller of the SpacemiT K1 SoC.
++
+ endif
+diff --git a/drivers/video/Makefile b/drivers/video/Makefile
+index 8e7d3adcbd..a5001fab9f 100644
+--- a/drivers/video/Makefile
++++ b/drivers/video/Makefile
+@@ -44,3 +44,4 @@ obj-$(CONFIG_DRIVER_VIDEO_DW_MIPI_DSI2) += dw_mipi_dsi2.o
+ obj-$(CONFIG_DRIVER_VIDEO_BOCHS) += bochs/
+ obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP) += rockchip/
+ obj-$(CONFIG_DRIVER_VIDEO_FSL_LDB) += fsl-ldb.o
++obj-$(CONFIG_DRIVER_VIDEO_SPACEMIT_K1_DSI) += spacemit-k1-dsi.o
+diff --git a/drivers/video/spacemit-k1-dsi.c b/drivers/video/spacemit-k1-dsi.c
+new file mode 100644
+index 0000000000..6dbe40cd06
+--- /dev/null
++++ b/drivers/video/spacemit-k1-dsi.c
+@@ -0,0 +1,647 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K1 MIPI DSI host, based on Linux's spacemit-k1-dsi.c
++ *
++ * Copyright (C) 2023 Spacemit Co., Ltd.
++ * Copyright (C) 2026 Stephano Cetola <stephano@cetola.net>
++ */
++
++#include <common.h>
++#include <driver.h>
++#include <init.h>
++#include <io.h>
++#include <pm_domain.h>
++#include <clock.h>
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/crc-ccitt.h>
++#include <linux/iopoll.h>
++#include <linux/phy/phy.h>
++#include <linux/phy/phy-mipi-dphy.h>
++#include <linux/reset.h>
++#include <asm/unaligned.h>
++#include <video/mipi_display.h>
++#include <video/mipi_dsi.h>
++#include <video/vpl.h>
++
++#define K1_DSI_CTRL_0			0x000
++#define  K1_DSI_CTRL_0_VPN_EN		BIT(0)
++#define  K1_DSI_CTRL_0_CPN_EN		BIT(2)
++#define  K1_DSI_CTRL_0_VPN_SLAVE	BIT(4)
++#define  K1_DSI_CTRL_0_VPN_TX_EN	BIT(8)
++#define  K1_DSI_CTRL_0_RESET		(GENMASK(31, 26) | GENMASK(24, 23))
++
++#define K1_DSI_CTRL_1			0x004
++#define  K1_DSI_CTRL_1_EOTP_EN		BIT(8)
++
++#define K1_DSI_IRQ_ST			0x010
++#define  K1_DSI_IRQ_RX_PKT		BIT(2)
++#define  K1_DSI_IRQ_RX_ERR		BIT(25)
++
++#define K1_DSI_CPU_CMD_0		0x020
++#define  K1_DSI_CPU_CMD_0_REQ		BIT(31)
++#define  K1_DSI_CPU_CMD_0_SHORT		BIT(30)
++#define  K1_DSI_CPU_CMD_0_TURN		BIT(29)
++#define  K1_DSI_CPU_CMD_0_LP		BIT(27)
++#define  K1_DSI_CPU_CMD_0_LEN		GENMASK(15, 0)
++
++#define K1_DSI_CPU_CMD_1		0x024
++#define  K1_DSI_CPU_CMD_1_LP_LANES	GENMASK(23, 20)
++
++#define K1_DSI_CPU_CMD_3		0x02c
++#define  K1_DSI_CPU_CMD_3_REQ		BIT(31)
++#define  K1_DSI_CPU_CMD_3_WRITE		BIT(30)
++#define  K1_DSI_CPU_CMD_3_ADDR		GENMASK(29, 16)
++
++#define K1_DSI_CPU_WDAT			0x030
++
++#define K1_DSI_RX_PKT_ST_0		0x060
++#define  K1_DSI_RX_PKT_ST_0_PTR		GENMASK(21, 16)
++
++#define K1_DSI_RX_PKT_CTRL		0x070
++#define  K1_DSI_RX_PKT_CTRL_REQ		BIT(31)
++#define  K1_DSI_RX_PKT_CTRL_PTR		GENMASK(21, 16)
++#define  K1_DSI_RX_PKT_CTRL_DATA	GENMASK(7, 0)
++
++#define K1_DSI_RX_PKT_CTRL_1		0x074
++#define  K1_DSI_RX_PKT_CTRL_1_COUNT	GENMASK(7, 0)
++
++#define K1_DSI_LCD_BDG_CTRL0		0x084
++#define  K1_DSI_LCD_BDG_CTRL0_SPLIT_EN	BIT(0)
++#define  K1_DSI_LCD_BDG_CTRL0_PIXEL_SWAP	BIT(1)
++#define  K1_DSI_LCD_BDG_CTRL0_AFULL_BYPASS	BIT(6)
++#define  K1_DSI_LCD_BDG_CTRL0_AFULL_COUNT	GENMASK(27, 16)
++
++#define K1_DSI_VPN_CTRL_0		0x100
++#define  K1_DSI_VPN_CTRL_0_VALUE	0x00500c08
++
++#define K1_DSI_VPN_CTRL_1		0x104
++#define  K1_DSI_VPN_CTRL_1_RGB_TYPE	GENMASK(1, 0)
++#define  K1_DSI_VPN_CTRL_1_RGB888	3
++#define  K1_DSI_VPN_CTRL_1_MODE		GENMASK(3, 2)
++#define  K1_DSI_VPN_CTRL_1_BURST	2
++#define  K1_DSI_VPN_CTRL_1_HBP_PKT_EN	BIT(18)
++#define  K1_DSI_VPN_CTRL_1_HACT_WC_EN	BIT(26)
++#define  K1_DSI_VPN_CTRL_1_VSYNC_RST_EN	BIT(31)
++
++#define K1_DSI_VPN_TIMING_0		0x110	/* hactive, htotal */
++#define K1_DSI_VPN_TIMING_1		0x114	/* hsync, hback porch */
++#define K1_DSI_VPN_TIMING_2		0x118	/* vactive, vtotal */
++#define K1_DSI_VPN_TIMING_3		0x11c	/* vsync, vback porch */
++#define K1_DSI_VPN_WC_0			0x120	/* hback porch, hsync */
++#define K1_DSI_VPN_WC_1			0x124	/* hfront porch, hactive */
++#define K1_DSI_VPN_WC_2			0x128	/* low power */
++#define K1_DSI_VPN_SLOT_CNT_0		0x130
++#define K1_DSI_VPN_SLOT_CNT_1		0x134
++
++#define  K1_DSI_HIGH			GENMASK(31, 16)
++#define  K1_DSI_LOW			GENMASK(15, 0)
++
++#define K1_DSI_SYNC_START_BYTES		4
++#define K1_DSI_PACKET_OVERHEAD		6
++#define K1_DSI_BYTES_PER_PIXEL		3
++
++#define K1_DSI_MAX_LANES		4
++#define K1_DSI_TX_FIFO_SIZE		256
++#define K1_DSI_RX_FIFO_SIZE		64
++#define K1_DSI_PACKET_CRC_SIZE		2
++#define K1_DSI_HS_RATE			1000000000UL
++#define K1_DSI_FRAME_MS			20
++
++struct k1_dsi {
++	struct device *dev;
++	void __iomem *base;
++	struct mipi_dsi_host host;
++	struct vpl vpl;
++	struct vpl_bridge *panel;
++	struct clk *clks[3];
++	struct reset_control *resets;
++	struct phy *phy;
++	unsigned int lanes;
++	unsigned long mode_flags;
++	const struct fb_videomode *mode;
++	bool link_up;
++	bool video_on;
++};
++
++static u8 k1_dsi_ecc(const u8 *header)
++{
++	static const u32 parity_mask[] = {
++		0xf12cb7, 0xf2555b, 0x749a6d, 0xb8e38e, 0xdf03f0, 0xeffc00,
++	};
++	u32 data = header[0] | header[1] << 8 | header[2] << 16;
++	u8 ecc = 0;
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(parity_mask); i++)
++		ecc |= (hweight32(data & parity_mask[i]) & 1) << i;
++
++	return ecc;
++}
++
++static void k1_dsi_clks_disable(struct k1_dsi *dsi, int n)
++{
++	while (n--)
++		clk_disable(dsi->clks[n]);
++}
++
++/*
++ * The resets leave some of the state behind, and the next user of the link,
++ * here or in the kernel, then gets no answer from the panel.
++ */
++static void k1_dsi_power_off(struct k1_dsi *dsi)
++{
++	struct generic_pm_domain *genpd = dsi->dev->pm_domain;
++	int ret;
++
++	reset_control_assert(dsi->resets);
++
++	if (!genpd)
++		return;
++
++	ret = genpd->power_off(genpd);
++	if (ret)
++		dev_err(dsi->dev, "failed to power off: %pe\n", ERR_PTR(ret));
++	genpd->status = GPD_STATE_POWER_OFF;
++}
++
++static int k1_dsi_link_up(struct k1_dsi *dsi)
++{
++	union phy_configure_opts opts = { };
++	int i, ret;
++
++	if (dsi->link_up)
++		return 0;
++
++	ret = pm_runtime_resume_and_get_genpd(dsi->dev);
++	if (ret)
++		return ret;
++
++	ret = reset_control_deassert(dsi->resets);
++	if (ret)
++		goto err_power;
++
++	for (i = 0; i < ARRAY_SIZE(dsi->clks); i++) {
++		ret = clk_enable(dsi->clks[i]);
++		if (ret)
++			goto err_clks;
++	}
++
++	writel(K1_DSI_CTRL_0_RESET, dsi->base + K1_DSI_CTRL_0);
++	mdelay(1);
++	writel(0, dsi->base + K1_DSI_CTRL_0);
++	writel(~0, dsi->base + K1_DSI_IRQ_ST);
++
++	ret = phy_init(dsi->phy);
++	if (ret)
++		goto err_clks;
++
++	ret = phy_mipi_dphy_get_default_config_for_hsclk(K1_DSI_HS_RATE,
++							 dsi->lanes,
++							 &opts.mipi_dphy);
++	if (ret)
++		goto err_phy;
++
++	ret = phy_configure(dsi->phy, &opts);
++	if (ret)
++		goto err_phy;
++
++	ret = phy_power_on(dsi->phy);
++	if (ret)
++		goto err_phy;
++
++	writel(readl(dsi->base + K1_DSI_LCD_BDG_CTRL0) &
++	       ~K1_DSI_LCD_BDG_CTRL0_SPLIT_EN,
++	       dsi->base + K1_DSI_LCD_BDG_CTRL0);
++	writel(FIELD_PREP(K1_DSI_CPU_CMD_1_LP_LANES, GENMASK(dsi->lanes - 1, 0)),
++	       dsi->base + K1_DSI_CPU_CMD_1);
++	writel((readl(dsi->base + K1_DSI_CTRL_1) & ~K1_DSI_CTRL_1_EOTP_EN) |
++	       (dsi->mode_flags & MIPI_DSI_MODE_NO_EOT_PACKET ?
++		0 : K1_DSI_CTRL_1_EOTP_EN),
++	       dsi->base + K1_DSI_CTRL_1);
++
++	dsi->link_up = true;
++
++	return 0;
++
++err_phy:
++	phy_exit(dsi->phy);
++err_clks:
++	k1_dsi_clks_disable(dsi, i);
++err_power:
++	k1_dsi_power_off(dsi);
++	dev_err(dsi->dev, "failed to bring up the link: %pe\n", ERR_PTR(ret));
++
++	return ret;
++}
++
++static void k1_dsi_link_down(struct k1_dsi *dsi)
++{
++	phy_power_off(dsi->phy);
++	phy_exit(dsi->phy);
++	k1_dsi_clks_disable(dsi, ARRAY_SIZE(dsi->clks));
++	k1_dsi_power_off(dsi);
++	dsi->link_up = false;
++	dsi->video_on = false;
++}
++
++static int k1_dsi_write_fifo(struct k1_dsi *dsi, const u8 *buf, size_t len)
++{
++	size_t offset;
++	u32 val;
++	int ret;
++
++	for (offset = 0; offset < len; offset += 4) {
++		writel(get_unaligned_le32(buf + offset),
++		       dsi->base + K1_DSI_CPU_WDAT);
++		writel(K1_DSI_CPU_CMD_3_REQ | K1_DSI_CPU_CMD_3_WRITE |
++		       FIELD_PREP(K1_DSI_CPU_CMD_3_ADDR, offset),
++		       dsi->base + K1_DSI_CPU_CMD_3);
++
++		ret = readl_poll_timeout(dsi->base + K1_DSI_CPU_CMD_3, val,
++					 !(val & K1_DSI_CPU_CMD_3_REQ), 1000);
++		if (ret) {
++			dev_err(dsi->dev, "timeout filling the packet FIFO\n");
++			return ret;
++		}
++	}
++
++	return 0;
++}
++
++static int k1_dsi_wait_sent(struct k1_dsi *dsi)
++{
++	u32 val;
++
++	return readl_poll_timeout(dsi->base + K1_DSI_CPU_CMD_0, val,
++				  !(val & K1_DSI_CPU_CMD_0_REQ), 50000);
++}
++
++static int k1_dsi_wait_sent_without_video(struct k1_dsi *dsi)
++{
++	u32 ctrl = readl(dsi->base + K1_DSI_CTRL_0);
++	int ret;
++
++	writel(ctrl & ~(K1_DSI_CTRL_0_VPN_TX_EN | K1_DSI_CTRL_0_VPN_EN),
++	       dsi->base + K1_DSI_CTRL_0);
++	mdelay(K1_DSI_FRAME_MS);
++	ret = k1_dsi_wait_sent(dsi);
++	writel(ctrl, dsi->base + K1_DSI_CTRL_0);
++
++	return ret;
++}
++
++static int k1_dsi_send(struct k1_dsi *dsi, const struct mipi_dsi_msg *msg)
++{
++	u8 buf[K1_DSI_TX_FIFO_SIZE] __aligned(4) = { };
++	struct mipi_dsi_packet packet;
++	size_t len;
++	u32 cmd;
++	int ret;
++
++	ret = mipi_dsi_create_packet(&packet, msg);
++	if (ret)
++		return ret;
++
++	len = sizeof(packet.header);
++	if (mipi_dsi_packet_format_is_long(msg->type))
++		len += packet.payload_length + K1_DSI_PACKET_CRC_SIZE;
++	if (len > sizeof(buf))
++		return -EMSGSIZE;
++
++	memcpy(buf, packet.header, sizeof(packet.header));
++	buf[3] = k1_dsi_ecc(buf);
++
++	if (mipi_dsi_packet_format_is_long(msg->type)) {
++		u8 *payload = buf + sizeof(packet.header);
++
++		if (packet.payload_length)
++			memcpy(payload, packet.payload, packet.payload_length);
++		put_unaligned_le16(crc_ccitt(0xffff, payload,
++					     packet.payload_length),
++				   payload + packet.payload_length);
++	}
++
++	ret = k1_dsi_write_fifo(dsi, buf, len);
++	if (ret)
++		return ret;
++
++	writel(~0, dsi->base + K1_DSI_IRQ_ST);
++
++	cmd = K1_DSI_CPU_CMD_0_REQ | FIELD_PREP(K1_DSI_CPU_CMD_0_LEN, len);
++	if (len == sizeof(packet.header))
++		cmd |= K1_DSI_CPU_CMD_0_SHORT;
++	if (msg->rx_len)
++		cmd |= K1_DSI_CPU_CMD_0_TURN;
++	if (msg->flags & MIPI_DSI_MSG_USE_LPM)
++		cmd |= K1_DSI_CPU_CMD_0_LP;
++	writel(cmd, dsi->base + K1_DSI_CPU_CMD_0);
++
++	ret = k1_dsi_wait_sent(dsi);
++	if (ret && dsi->video_on)
++		ret = k1_dsi_wait_sent_without_video(dsi);
++	if (ret)
++		dev_err(dsi->dev, "timeout sending packet type 0x%02x, IRQ status 0x%08x\n",
++			msg->type, readl(dsi->base + K1_DSI_IRQ_ST));
++
++	return ret;
++}
++
++static ssize_t k1_dsi_receive(struct k1_dsi *dsi, const struct mipi_dsi_msg *msg)
++{
++	u8 rx[K1_DSI_RX_FIFO_SIZE];
++	unsigned int i, first, count;
++	const u8 *data;
++	size_t len;
++	u32 status, val;
++	int ret;
++
++	ret = readl_poll_timeout(dsi->base + K1_DSI_IRQ_ST, status,
++				 status & K1_DSI_IRQ_RX_PKT, 50000);
++	if (ret) {
++		dev_err(dsi->dev, "no response from the peripheral, IRQ status 0x%08x\n",
++			status);
++		return ret;
++	}
++
++	if (status & K1_DSI_IRQ_RX_ERR)
++		dev_warn(dsi->dev, "peripheral reported an error, IRQ status 0x%08x\n",
++			 status);
++
++	first = FIELD_GET(K1_DSI_RX_PKT_ST_0_PTR,
++			  readl(dsi->base + K1_DSI_RX_PKT_ST_0));
++	count = FIELD_GET(K1_DSI_RX_PKT_CTRL_1_COUNT,
++			  readl(dsi->base + K1_DSI_RX_PKT_CTRL_1));
++	if (count < 4 || count > sizeof(rx)) {
++		dev_err(dsi->dev, "bad response length %u\n", count);
++		return -EPROTO;
++	}
++
++	for (i = 0; i < count; i++) {
++		val = readl(dsi->base + K1_DSI_RX_PKT_CTRL);
++		val &= ~K1_DSI_RX_PKT_CTRL_PTR;
++		val |= K1_DSI_RX_PKT_CTRL_REQ |
++		       FIELD_PREP(K1_DSI_RX_PKT_CTRL_PTR, first + i);
++		writel(val, dsi->base + K1_DSI_RX_PKT_CTRL);
++
++		ret = readl_poll_timeout(dsi->base + K1_DSI_RX_PKT_CTRL, val,
++					 !(val & K1_DSI_RX_PKT_CTRL_REQ), 1000);
++		if (ret) {
++			dev_err(dsi->dev, "timeout reading the response FIFO\n");
++			return ret;
++		}
++		rx[i] = FIELD_GET(K1_DSI_RX_PKT_CTRL_DATA, val);
++	}
++
++	dev_dbg(dsi->dev, "response: %*ph\n", count, rx);
++
++	switch (rx[0] & 0x3f) {
++	case MIPI_DSI_RX_GENERIC_SHORT_READ_RESPONSE_1BYTE:
++	case MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_1BYTE:
++		data = &rx[1];
++		len = 1;
++		break;
++	case MIPI_DSI_RX_GENERIC_SHORT_READ_RESPONSE_2BYTE:
++	case MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_2BYTE:
++		data = &rx[1];
++		len = 2;
++		break;
++	case MIPI_DSI_RX_GENERIC_LONG_READ_RESPONSE:
++	case MIPI_DSI_RX_DCS_LONG_READ_RESPONSE:
++		data = &rx[4];
++		len = get_unaligned_le16(&rx[1]);
++		if (len > count - 4) {
++			dev_err(dsi->dev, "truncated response: %*ph\n", count, rx);
++			return -EPROTO;
++		}
++		break;
++	case MIPI_DSI_RX_ACKNOWLEDGE_AND_ERROR_REPORT:
++		dev_err(dsi->dev, "error report from the peripheral: %*ph\n",
++			count, rx);
++		return -EIO;
++	default:
++		dev_err(dsi->dev, "unknown response: %*ph\n", count, rx);
++		return -EPROTO;
++	}
++
++	len = min(len, msg->rx_len);
++	memcpy(msg->rx_buf, data, len);
++
++	return len;
++}
++
++static ssize_t k1_dsi_host_transfer(struct mipi_dsi_host *host,
++				    const struct mipi_dsi_msg *msg)
++{
++	struct k1_dsi *dsi = container_of(host, struct k1_dsi, host);
++	ssize_t ret;
++
++	ret = k1_dsi_link_up(dsi);
++	if (ret)
++		return ret;
++
++	ret = k1_dsi_send(dsi, msg);
++	if (!ret)
++		ret = msg->rx_len ? k1_dsi_receive(dsi, msg) : msg->tx_len;
++	if (ret < 0 && !dsi->video_on)
++		k1_dsi_link_down(dsi);
++
++	return ret;
++}
++
++static u32 k1_dsi_pair(u32 high, u32 low)
++{
++	return FIELD_PREP(K1_DSI_HIGH, high) | FIELD_PREP(K1_DSI_LOW, low);
++}
++
++static void k1_dsi_video_start(struct k1_dsi *dsi,
++			       const struct fb_videomode *mode)
++{
++	unsigned int bpp = K1_DSI_BYTES_PER_PIXEL;
++	unsigned int lanes = dsi->lanes;
++	u32 hact, hfp, hsync, hbp, htotal, vsync, vbp, vtotal, slots, val;
++
++	/* Horizontal timings in bytes, over all lanes. */
++	hact = mode->xres * bpp;
++	hfp = mode->right_margin * bpp;
++	hsync = mode->hsync_len * bpp;
++	hbp = mode->left_margin * bpp;
++	htotal = hact + hfp + hsync + hbp;
++	vsync = mode->vsync_len;
++	vbp = mode->upper_margin;
++	vtotal = mode->yres + mode->lower_margin + vsync + vbp;
++	slots = (htotal - hact) / lanes + 3;
++
++	writel(K1_DSI_VPN_CTRL_0_VALUE, dsi->base + K1_DSI_VPN_CTRL_0);
++
++	writel(k1_dsi_pair(hact / lanes, htotal / lanes),
++	       dsi->base + K1_DSI_VPN_TIMING_0);
++	writel(k1_dsi_pair(hsync / lanes, hbp / lanes),
++	       dsi->base + K1_DSI_VPN_TIMING_1);
++	writel(k1_dsi_pair(mode->yres, vtotal),
++	       dsi->base + K1_DSI_VPN_TIMING_2);
++	writel(k1_dsi_pair(vsync, vbp), dsi->base + K1_DSI_VPN_TIMING_3);
++
++	/* In burst mode the sync pulse is merged into the back porch. */
++	writel(k1_dsi_pair(hsync + hbp - K1_DSI_SYNC_START_BYTES -
++			   K1_DSI_PACKET_OVERHEAD, 0),
++	       dsi->base + K1_DSI_VPN_WC_0);
++	writel(k1_dsi_pair(hfp - 2 * K1_DSI_PACKET_OVERHEAD, hact),
++	       dsi->base + K1_DSI_VPN_WC_1);
++	writel(htotal - K1_DSI_SYNC_START_BYTES - K1_DSI_PACKET_OVERHEAD,
++	       dsi->base + K1_DSI_VPN_WC_2);
++
++	writel(k1_dsi_pair(slots, slots), dsi->base + K1_DSI_VPN_SLOT_CNT_0);
++	writel(k1_dsi_pair(slots, slots), dsi->base + K1_DSI_VPN_SLOT_CNT_1);
++
++	writel(K1_DSI_VPN_CTRL_1_VSYNC_RST_EN |
++	       K1_DSI_VPN_CTRL_1_HACT_WC_EN |
++	       K1_DSI_VPN_CTRL_1_HBP_PKT_EN |
++	       FIELD_PREP(K1_DSI_VPN_CTRL_1_MODE, K1_DSI_VPN_CTRL_1_BURST) |
++	       FIELD_PREP(K1_DSI_VPN_CTRL_1_RGB_TYPE, K1_DSI_VPN_CTRL_1_RGB888),
++	       dsi->base + K1_DSI_VPN_CTRL_1);
++
++	val = readl(dsi->base + K1_DSI_LCD_BDG_CTRL0);
++	val &= ~K1_DSI_LCD_BDG_CTRL0_AFULL_COUNT;
++	val |= K1_DSI_LCD_BDG_CTRL0_AFULL_BYPASS |
++	       K1_DSI_LCD_BDG_CTRL0_PIXEL_SWAP;
++	writel(val, dsi->base + K1_DSI_LCD_BDG_CTRL0);
++
++	val = readl(dsi->base + K1_DSI_CTRL_0);
++	val &= ~K1_DSI_CTRL_0_CPN_EN;
++	val |= K1_DSI_CTRL_0_VPN_TX_EN | K1_DSI_CTRL_0_VPN_SLAVE |
++	       K1_DSI_CTRL_0_VPN_EN;
++	writel(val, dsi->base + K1_DSI_CTRL_0);
++
++	dsi->video_on = true;
++}
++
++static void k1_dsi_video_stop(struct k1_dsi *dsi)
++{
++	if (!dsi->video_on)
++		return;
++
++	writel(readl(dsi->base + K1_DSI_CTRL_0) &
++	       ~(K1_DSI_CTRL_0_VPN_TX_EN | K1_DSI_CTRL_0_VPN_EN),
++	       dsi->base + K1_DSI_CTRL_0);
++	dsi->video_on = false;
++}
++
++static int k1_dsi_host_attach(struct mipi_dsi_host *host,
++			      struct mipi_dsi_device *device)
++{
++	struct k1_dsi *dsi = container_of(host, struct k1_dsi, host);
++	struct vpl_bridge *panel;
++
++	if (!device->lanes || device->lanes > K1_DSI_MAX_LANES ||
++	    device->format != MIPI_DSI_FMT_RGB888 ||
++	    !(device->mode_flags & MIPI_DSI_MODE_VIDEO_BURST))
++		return -EINVAL;
++
++	panel = devm_vpl_of_get_bridge(dsi->dev, dsi->dev->of_node, 1, 0);
++	if (IS_ERR(panel))
++		return PTR_ERR(panel);
++
++	dsi->panel = panel;
++	dsi->lanes = device->lanes;
++	dsi->mode_flags = device->mode_flags;
++
++	return 0;
++}
++
++static const struct mipi_dsi_host_ops k1_dsi_host_ops = {
++	.attach = k1_dsi_host_attach,
++	.transfer = k1_dsi_host_transfer,
++};
++
++static int k1_dsi_ioctl(struct vpl *vpl, unsigned int port, unsigned int cmd,
++			void *data)
++{
++	struct k1_dsi *dsi = container_of(vpl, struct k1_dsi, vpl);
++	int ret;
++
++	if (!dsi->panel)
++		return -EPROBE_DEFER;
++
++	switch (cmd) {
++	case VPL_PREPARE:
++		dsi->mode = data;
++		ret = k1_dsi_link_up(dsi);
++		if (ret)
++			return ret;
++		ret = vpl_bridge_ioctl(dsi->panel, cmd, data);
++		if (ret && dsi->link_up)
++			k1_dsi_link_down(dsi);
++		return ret;
++	case VPL_ENABLE:
++		ret = k1_dsi_link_up(dsi);
++		if (ret)
++			return ret;
++		k1_dsi_video_start(dsi, dsi->mode);
++		return vpl_bridge_ioctl(dsi->panel, cmd, data);
++	case VPL_DISABLE:
++		ret = vpl_bridge_ioctl(dsi->panel, cmd, data);
++		k1_dsi_video_stop(dsi);
++		return ret;
++	case VPL_UNPREPARE:
++		ret = vpl_bridge_ioctl(dsi->panel, cmd, data);
++		if (dsi->link_up)
++			k1_dsi_link_down(dsi);
++		return ret;
++	default:
++		return vpl_bridge_ioctl(dsi->panel, cmd, data);
++	}
++}
++
++static int k1_dsi_probe(struct device *dev)
++{
++	static const char * const clk_names[] = { "bus", "core", "esc" };
++	struct k1_dsi *dsi;
++	int i, ret;
++
++	dsi = xzalloc(sizeof(*dsi));
++	dsi->dev = dev;
++
++	dsi->base = dev_request_mem_region(dev, 0);
++	if (IS_ERR(dsi->base))
++		return PTR_ERR(dsi->base);
++
++	for (i = 0; i < ARRAY_SIZE(clk_names); i++) {
++		dsi->clks[i] = clk_get(dev, clk_names[i]);
++		if (IS_ERR(dsi->clks[i]))
++			return PTR_ERR(dsi->clks[i]);
++	}
++
++	dsi->resets = reset_control_array_get(dev);
++	if (IS_ERR(dsi->resets))
++		return PTR_ERR(dsi->resets);
++
++	dsi->phy = phy_get(dev, "dphy");
++	if (IS_ERR(dsi->phy))
++		return dev_err_probe(dev, PTR_ERR(dsi->phy),
++				     "failed to get the D-PHY\n");
++
++	dsi->vpl.node = dev->of_node;
++	dsi->vpl.ioctl = k1_dsi_ioctl;
++	ret = vpl_register(&dsi->vpl);
++	if (ret)
++		return ret;
++
++	dsi->host.dev = dev;
++	dsi->host.ops = &k1_dsi_host_ops;
++
++	return mipi_dsi_host_register(&dsi->host);
++}
++
++static const struct of_device_id k1_dsi_dt_ids[] = {
++	{ .compatible = "spacemit,k1-mipi-dsi" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, k1_dsi_dt_ids);
++
++static struct driver k1_dsi_driver = {
++	.name = "spacemit-k1-dsi",
++	.probe = k1_dsi_probe,
++	.of_compatible = DRV_OF_COMPAT(k1_dsi_dt_ids),
++};
++device_platform_driver(k1_dsi_driver);
+-- 
+2.98.0
+

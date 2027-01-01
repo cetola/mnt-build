@@ -1,0 +1,423 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 21:00:00 -0800
+Subject: [PATCH] clk: add SpacemiT K1 display clocks
+
+The clocks, resets and power domain of the display block, based on Linux's
+ccu-k1.c and its power domain driver. The rates are fixed to the ones Linux
+uses for the Pocket Reform panel.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/clk/Kconfig                   |   2 +
+ drivers/clk/Makefile                  |   1 +
+ drivers/clk/spacemit/Kconfig          |  10 +
+ drivers/clk/spacemit/Makefile         |   1 +
+ drivers/clk/spacemit/clk-k1-display.c | 350 ++++++++++++++++++++++++++
+ 5 files changed, 364 insertions(+)
+ create mode 100644 drivers/clk/spacemit/Kconfig
+ create mode 100644 drivers/clk/spacemit/Makefile
+ create mode 100644 drivers/clk/spacemit/clk-k1-display.c
+
+diff --git a/drivers/clk/Kconfig b/drivers/clk/Kconfig
+index e11361c438..235b8cf89e 100644
+--- a/drivers/clk/Kconfig
++++ b/drivers/clk/Kconfig
+@@ -93,4 +93,6 @@ config COMMON_CLK_LAN966X
+ 	  GCK generates and supplies clocks to various peripherals within the
+ 	  SoC.
+ 
++source "drivers/clk/spacemit/Kconfig"
++
+ endif
+diff --git a/drivers/clk/Makefile b/drivers/clk/Makefile
+index 256ff6c418..5d6429dc72 100644
+--- a/drivers/clk/Makefile
++++ b/drivers/clk/Makefile
+@@ -35,3 +35,4 @@ obj-$(CONFIG_TI_SCI_CLK)	+= ti-sci-clk.o
+ obj-$(CONFIG_ARCH_K3)		+= k3/
+ obj-$(CONFIG_COMMON_CLK_LAN966X)	+= clk-lan966x.o
+ obj-$(CONFIG_ARCH_PXA)		+= pxa/
++obj-y				+= spacemit/
+diff --git a/drivers/clk/spacemit/Kconfig b/drivers/clk/spacemit/Kconfig
+new file mode 100644
+index 0000000000..1a229e4fe6
+--- /dev/null
++++ b/drivers/clk/spacemit/Kconfig
+@@ -0,0 +1,10 @@
++config CLK_SPACEMIT_K1_DISPLAY
++	bool "SpacemiT K1 display clocks, resets and power"
++	depends on RISCV || COMPILE_TEST
++	depends on COMMON_CLK && OFDEVICE
++	select PM_GENERIC_DOMAINS
++	select RESET_CONTROLLER
++	help
++	  Clocks, resets and the power domain of the display blocks in the
++	  SpacemiT K1 SoC. The clock rates are fixed to what the MNT Pocket
++	  Reform panel needs.
+diff --git a/drivers/clk/spacemit/Makefile b/drivers/clk/spacemit/Makefile
+new file mode 100644
+index 0000000000..a61055dcb5
+--- /dev/null
++++ b/drivers/clk/spacemit/Makefile
+@@ -0,0 +1 @@
++obj-$(CONFIG_CLK_SPACEMIT_K1_DISPLAY) += clk-k1-display.o
+diff --git a/drivers/clk/spacemit/clk-k1-display.c b/drivers/clk/spacemit/clk-k1-display.c
+new file mode 100644
+index 0000000000..eb83307173
+--- /dev/null
++++ b/drivers/clk/spacemit/clk-k1-display.c
+@@ -0,0 +1,350 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K1 display clocks, based on Linux's ccu-k1.c and spacemit-pm-domains.c
++ *
++ * Copyright (c) 2024-2026 SpacemiT Technology Co. Ltd
++ * Copyright (c) 2024-2025 Haylen Chu <heylenay@4d2.org>
++ */
++
++#include <common.h>
++#include <driver.h>
++#include <init.h>
++#include <io.h>
++#include <of.h>
++#include <of_address.h>
++#include <pm_domain.h>
++#include <clock.h>
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/iopoll.h>
++#include <linux/reset-controller.h>
++
++#define MPMU_POSR		0x10
++#define MPMU_POSR_PLL2_LOCK	BIT(28)
++#define MPMU_ACGR		0x1024
++#define MPMU_ACGR_D48_51P2_AP	BIT(11)
++#define MPMU_ACGR_D5_491P52	BIT(21)
++
++#define APBS_PLL2_SWCR2		0x11c
++#define APBS_PLL2_SWCR2_D3	BIT(2)
++#define APBS_PLL2_SWCR2_D7	BIT(6)
++#define APBS_PLL2_SWCR3		0x120
++#define APBS_PLL2_SWCR3_EN	BIT(31)
++
++#define APMU_LCD_CTRL1		0x44
++#define APMU_LCD_CTRL2		0x4c
++#define APMU_POWER_STATUS	0xf0
++#define APMU_POWER_STATUS_LCD	BIT(12)
++#define APMU_LCD_POWER		0x380
++#define APMU_LCD_POWER_AUTO_ON	BIT(0)
++#define APMU_LCD_POWER_HW_MODE	BIT(4)
++
++#define K1_CLK_DPU_MCLK		51
++#define K1_CLK_DPU_ESC		52
++#define K1_CLK_DPU_BIT		53
++#define K1_CLK_DPU_PXCLK	54
++#define K1_CLK_DPU_HCLK		55
++
++#define K1_RESET_DPU_MCLK	45
++#define K1_RESET_DPU_ESC	46
++#define K1_RESET_DPU_HCLK	47
++#define K1_RESET_MIPI		51
++#define K1_NUM_RESETS		52
++
++#define K1_PMDOMAIN_LCD		2
++#define K1_NUM_PMDOMAINS	3
++
++struct k1_clk_desc {
++	const char *name;
++	unsigned int id;
++	unsigned long rate;
++	u32 reg;
++	u32 gate;
++	u32 mask;
++	u32 val;
++	u32 fc;
++	bool pll2;
++};
++
++static const struct k1_clk_desc k1_clks[] = {
++	{
++		.name = "dpu_mclk", .id = K1_CLK_DPU_MCLK, .rate = 491520000,
++		.reg = APMU_LCD_CTRL2, .gate = BIT(0),
++		.mask = GENMASK(7, 1), .val = FIELD_PREP_CONST(GENMASK(7, 5), 1),
++		.fc = BIT(29),
++	}, {
++		.name = "dpu_esc", .id = K1_CLK_DPU_ESC, .rate = 51200000,
++		.reg = APMU_LCD_CTRL1, .gate = BIT(2),
++		.mask = GENMASK(1, 0),
++	}, {
++		.name = "dpu_bit", .id = K1_CLK_DPU_BIT, .rate = 1000000000,
++		.reg = APMU_LCD_CTRL1, .gate = BIT(16),
++		.mask = GENMASK(22, 17),
++		.val = FIELD_PREP_CONST(GENMASK(22, 20), 2),
++		.fc = BIT(31), .pll2 = true,
++	}, {
++		.name = "dpu_pxclk", .id = K1_CLK_DPU_PXCLK, .rate = 142857142,
++		.reg = APMU_LCD_CTRL2, .gate = BIT(16),
++		.mask = GENMASK(23, 17),
++		.val = FIELD_PREP_CONST(GENMASK(23, 21), 4) |
++		       FIELD_PREP_CONST(GENMASK(20, 17), 2),
++		.fc = BIT(30), .pll2 = true,
++	}, {
++		.name = "dpu_hclk", .id = K1_CLK_DPU_HCLK, .rate = 245760000,
++		.reg = APMU_LCD_CTRL1, .gate = BIT(5),
++	},
++};
++
++struct k1_display_clk {
++	struct clk_hw hw;
++	const struct k1_clk_desc *desc;
++	struct k1_display *k1;
++};
++
++struct k1_display {
++	void __iomem *apmu;
++	void __iomem *apbs;
++	void __iomem *mpmu;
++	struct k1_display_clk clks[ARRAY_SIZE(k1_clks)];
++	struct reset_controller_dev rcdev;
++	struct generic_pm_domain lcd;
++	struct generic_pm_domain *domains[K1_NUM_PMDOMAINS];
++	struct genpd_onecell_data genpd_data;
++};
++
++static int k1_pll2_enable(struct k1_display *k1)
++{
++	u32 val;
++
++	setbits_le32(k1->apbs + APBS_PLL2_SWCR2,
++		     APBS_PLL2_SWCR2_D3 | APBS_PLL2_SWCR2_D7);
++	setbits_le32(k1->apbs + APBS_PLL2_SWCR3, APBS_PLL2_SWCR3_EN);
++
++	return readl_poll_timeout(k1->mpmu + MPMU_POSR, val,
++				  val & MPMU_POSR_PLL2_LOCK, 10 * USEC_PER_MSEC);
++}
++
++static int k1_clk_enable(struct clk_hw *hw)
++{
++	struct k1_display_clk *clk = container_of(hw, struct k1_display_clk, hw);
++	const struct k1_clk_desc *desc = clk->desc;
++	struct k1_display *k1 = clk->k1;
++	void __iomem *reg = k1->apmu + desc->reg;
++	u32 val;
++	int ret;
++
++	if (desc->pll2) {
++		ret = k1_pll2_enable(k1);
++		if (ret)
++			return ret;
++	}
++
++	val = readl(reg) & ~desc->mask;
++	writel(val | desc->val | desc->gate, reg);
++
++	if (!desc->fc)
++		return 0;
++
++	setbits_le32(k1->apmu + APMU_LCD_CTRL1, desc->fc);
++
++	return readl_poll_timeout(k1->apmu + APMU_LCD_CTRL1, val,
++				  !(val & desc->fc), 10 * USEC_PER_MSEC);
++}
++
++static void k1_clk_disable(struct clk_hw *hw)
++{
++	struct k1_display_clk *clk = container_of(hw, struct k1_display_clk, hw);
++
++	clrbits_le32(clk->k1->apmu + clk->desc->reg, clk->desc->gate);
++}
++
++static int k1_clk_is_enabled(struct clk_hw *hw)
++{
++	struct k1_display_clk *clk = container_of(hw, struct k1_display_clk, hw);
++
++	return !!(readl(clk->k1->apmu + clk->desc->reg) & clk->desc->gate);
++}
++
++static unsigned long k1_clk_recalc_rate(struct clk_hw *hw,
++					unsigned long parent_rate)
++{
++	return container_of(hw, struct k1_display_clk, hw)->desc->rate;
++}
++
++static const struct clk_ops k1_clk_ops = {
++	.enable = k1_clk_enable,
++	.disable = k1_clk_disable,
++	.is_enabled = k1_clk_is_enabled,
++	.recalc_rate = k1_clk_recalc_rate,
++};
++
++static struct clk *k1_clk_get(struct of_phandle_args *args, void *data)
++{
++	struct k1_display *k1 = data;
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(k1_clks); i++)
++		if (k1_clks[i].id == args->args[0])
++			return clk_hw_to_clk(&k1->clks[i].hw);
++
++	return ERR_PTR(-ENOENT);
++}
++
++static int k1_reset_update(struct reset_controller_dev *rcdev,
++			   unsigned long id, bool deassert)
++{
++	struct k1_display *k1 = container_of(rcdev, struct k1_display, rcdev);
++	u32 reg = APMU_LCD_CTRL1, bit;
++
++	switch (id) {
++	case K1_RESET_DPU_MCLK:
++		reg = APMU_LCD_CTRL2;
++		bit = BIT(9);
++		break;
++	case K1_RESET_DPU_ESC:
++		bit = BIT(3);
++		break;
++	case K1_RESET_DPU_HCLK:
++		bit = BIT(4);
++		break;
++	case K1_RESET_MIPI:
++		bit = BIT(15);
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	if (deassert)
++		setbits_le32(k1->apmu + reg, bit);
++	else
++		clrbits_le32(k1->apmu + reg, bit);
++
++	return 0;
++}
++
++static int k1_reset_assert(struct reset_controller_dev *rcdev, unsigned long id)
++{
++	return k1_reset_update(rcdev, id, false);
++}
++
++static int k1_reset_deassert(struct reset_controller_dev *rcdev,
++			     unsigned long id)
++{
++	return k1_reset_update(rcdev, id, true);
++}
++
++static const struct reset_control_ops k1_reset_ops = {
++	.assert = k1_reset_assert,
++	.deassert = k1_reset_deassert,
++};
++
++static int k1_lcd_power_on(struct generic_pm_domain *domain)
++{
++	struct k1_display *k1 = container_of(domain, struct k1_display, lcd);
++	u32 val;
++
++	setbits_le32(k1->apmu + APMU_LCD_POWER,
++		     APMU_LCD_POWER_AUTO_ON | APMU_LCD_POWER_HW_MODE);
++	udelay(300);
++
++	return readl_poll_timeout(k1->apmu + APMU_POWER_STATUS, val,
++				  val & APMU_POWER_STATUS_LCD,
++				  10 * USEC_PER_MSEC);
++}
++
++static int k1_lcd_power_off(struct generic_pm_domain *domain)
++{
++	struct k1_display *k1 = container_of(domain, struct k1_display, lcd);
++	u32 val;
++
++	clrbits_le32(k1->apmu + APMU_LCD_POWER,
++		     APMU_LCD_POWER_AUTO_ON | APMU_LCD_POWER_HW_MODE);
++	udelay(15);
++
++	return readl_poll_timeout(k1->apmu + APMU_POWER_STATUS, val,
++				  !(val & APMU_POWER_STATUS_LCD),
++				  10 * USEC_PER_MSEC);
++}
++
++static void __iomem *k1_map_compatible(const char *compatible)
++{
++	struct device_node *np = of_find_compatible_node(NULL, NULL, compatible);
++
++	return np ? of_iomap(np, 0) : NULL;
++}
++
++static int k1_display_clk_probe(struct device *dev)
++{
++	struct k1_display *k1;
++	bool off;
++	int i, ret;
++
++	k1 = xzalloc(sizeof(*k1));
++
++	k1->apmu = dev_request_mem_region(dev, 0);
++	if (IS_ERR(k1->apmu))
++		return PTR_ERR(k1->apmu);
++
++	k1->apbs = k1_map_compatible("spacemit,k1-pll");
++	k1->mpmu = k1_map_compatible("spacemit,k1-syscon-mpmu");
++	if (!k1->apbs || !k1->mpmu)
++		return -ENODEV;
++
++	setbits_le32(k1->mpmu + MPMU_ACGR,
++		     MPMU_ACGR_D48_51P2_AP | MPMU_ACGR_D5_491P52);
++
++	for (i = 0; i < ARRAY_SIZE(k1_clks); i++) {
++		struct clk_init_data init = {
++			.name = k1_clks[i].name,
++			.ops = &k1_clk_ops,
++		};
++
++		k1->clks[i].desc = &k1_clks[i];
++		k1->clks[i].k1 = k1;
++		k1->clks[i].hw.init = &init;
++
++		ret = clk_hw_register(dev, &k1->clks[i].hw);
++		if (ret)
++			return ret;
++	}
++
++	ret = of_clk_add_provider(dev->of_node, k1_clk_get, k1);
++	if (ret)
++		return ret;
++
++	k1->rcdev.of_node = dev->of_node;
++	k1->rcdev.ops = &k1_reset_ops;
++	k1->rcdev.nr_resets = K1_NUM_RESETS;
++
++	ret = reset_controller_register(&k1->rcdev);
++	if (ret)
++		return ret;
++
++	k1->lcd.name = "lcd";
++	k1->lcd.power_on = k1_lcd_power_on;
++	k1->lcd.power_off = k1_lcd_power_off;
++
++	off = !(readl(k1->apmu + APMU_POWER_STATUS) & APMU_POWER_STATUS_LCD);
++	ret = pm_genpd_init(&k1->lcd, NULL, off);
++	if (ret)
++		return ret;
++
++	k1->domains[K1_PMDOMAIN_LCD] = &k1->lcd;
++	k1->genpd_data.domains = k1->domains;
++	k1->genpd_data.num_domains = K1_NUM_PMDOMAINS;
++
++	return of_genpd_add_provider_onecell(dev->of_node, &k1->genpd_data);
++}
++
++static const struct of_device_id k1_display_clk_dt_ids[] = {
++	{ .compatible = "spacemit,k1-syscon-apmu" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, k1_display_clk_dt_ids);
++
++static struct driver k1_display_clk_driver = {
++	.name = "clk-spacemit-k1-display",
++	.probe = k1_display_clk_probe,
++	.of_compatible = DRV_OF_COMPAT(k1_display_clk_dt_ids),
++};
++core_platform_driver(k1_display_clk_driver);
+-- 
+2.98.0
+

@@ -1,0 +1,323 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 21:00:00 -0800
+Subject: [PATCH] phy: add SpacemiT K1 MIPI D-PHY driver
+
+Based on Linux's phy-k1-mipi-dphy.c.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/phy/Kconfig                     |   2 +
+ drivers/phy/Makefile                    |   1 +
+ drivers/phy/spacemit/Kconfig            |   7 +
+ drivers/phy/spacemit/Makefile           |   1 +
+ drivers/phy/spacemit/phy-k1-mipi-dphy.c | 255 ++++++++++++++++++++++++
+ 5 files changed, 266 insertions(+)
+ create mode 100644 drivers/phy/spacemit/Kconfig
+ create mode 100644 drivers/phy/spacemit/Makefile
+ create mode 100644 drivers/phy/spacemit/phy-k1-mipi-dphy.c
+
+diff --git a/drivers/phy/Kconfig b/drivers/phy/Kconfig
+index 6b33648088..9a22771cbc 100644
+--- a/drivers/phy/Kconfig
++++ b/drivers/phy/Kconfig
+@@ -48,4 +48,6 @@ config PHY_STM32_USBPHYC
+ 	  between an HS USB OTG controller and an HS USB Host controller,
+ 	  selected by a USB switch.
+ 
++source "drivers/phy/spacemit/Kconfig"
++
+ endif
+diff --git a/drivers/phy/Makefile b/drivers/phy/Makefile
+index 0f903c28f4..1d2656c85a 100644
+--- a/drivers/phy/Makefile
++++ b/drivers/phy/Makefile
+@@ -9,3 +9,4 @@ obj-y					+= freescale/
+ obj-$(CONFIG_PHY_STM32_USBPHYC) 	+= phy-stm32-usbphyc.o
+ obj-y					+= rockchip/
+ obj-$(CONFIG_GENERIC_PHY_MIPI_DPHY)	+= phy-core-mipi-dphy.o
++obj-y += spacemit/
+diff --git a/drivers/phy/spacemit/Kconfig b/drivers/phy/spacemit/Kconfig
+new file mode 100644
+index 0000000000..7fd34caa4f
+--- /dev/null
++++ b/drivers/phy/spacemit/Kconfig
+@@ -0,0 +1,7 @@
++config PHY_SPACEMIT_K1_MIPI_DPHY
++	bool "SpacemiT K1 MIPI D-PHY"
++	depends on RISCV || COMPILE_TEST
++	depends on COMMON_CLK && OFDEVICE
++	select GENERIC_PHY_MIPI_DPHY
++	help
++	  D-PHY of the MIPI DSI output of the SpacemiT K1 SoC.
+diff --git a/drivers/phy/spacemit/Makefile b/drivers/phy/spacemit/Makefile
+new file mode 100644
+index 0000000000..83cb8ab8a4
+--- /dev/null
++++ b/drivers/phy/spacemit/Makefile
+@@ -0,0 +1 @@
++obj-$(CONFIG_PHY_SPACEMIT_K1_MIPI_DPHY) += phy-k1-mipi-dphy.o
+diff --git a/drivers/phy/spacemit/phy-k1-mipi-dphy.c b/drivers/phy/spacemit/phy-k1-mipi-dphy.c
+new file mode 100644
+index 0000000000..ec61be98e0
+--- /dev/null
++++ b/drivers/phy/spacemit/phy-k1-mipi-dphy.c
+@@ -0,0 +1,255 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K1 MIPI D-PHY, based on Linux's phy-k1-mipi-dphy.c
++ *
++ * Copyright (C) 2023 Spacemit Co., Ltd.
++ * Copyright (C) 2026 Stephano Cetola <stephano@cetola.net>
++ */
++
++#include <common.h>
++#include <driver.h>
++#include <init.h>
++#include <io.h>
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/math64.h>
++#include <linux/phy/phy.h>
++#include <linux/phy/phy-mipi-dphy.h>
++#include <regulator.h>
++#include <linux/reset.h>
++#include <linux/time64.h>
++
++#define K1_DPHY_CTRL_1			0x04
++#define  K1_DPHY_CTRL_1_CONT_CLK	BIT(0)
++#define  K1_DPHY_CTRL_1_VDD_VALID	BIT(16)
++#define  K1_DPHY_CTRL_1_ADD_VALID	BIT(17)
++#define K1_DPHY_CTRL_2			0x08
++#define  K1_DPHY_CTRL_2_LANE_EN		GENMASK(7, 4)
++#define K1_DPHY_TIME_0			0x40
++#define K1_DPHY_TIME_1			0x44
++#define K1_DPHY_TIME_2			0x48
++#define K1_DPHY_TIME_3			0x4c
++#define K1_DPHY_ANA_PWR_CTRL		0x60
++#define  K1_DPHY_ANA_PWR_CTRL_PU	BIT(0)
++#define  K1_DPHY_ANA_PWR_CTRL_RST_N	BIT(8)
++
++#define K1_DPHY_MAX_LANES		4
++#define K1_DPHY_MAX_HS_RATE		1200000000UL
++#define K1_DPHY_MIN_LPX_PS		60000
++#define K1_DPHY_REQ_READY		0x3c
++
++struct k1_dphy {
++	void __iomem *base;
++	struct clk *bus_clk;
++	struct clk *esc_clk;
++	struct clk *hs_clk;
++	struct regulator *avdd12;
++	struct phy_configure_opts_mipi_dphy cfg;
++};
++
++static u32 k1_dphy_cycles(u64 ps, u32 period_ps)
++{
++	return div_u64(ps, period_ps) + 1;
++}
++
++static void k1_dphy_set_timing(struct k1_dphy *dphy, unsigned long esc_rate)
++{
++	const struct phy_configure_opts_mipi_dphy *cfg = &dphy->cfg;
++	u32 period = div_u64(PSEC_PER_SEC, esc_rate);
++	u32 ui = div64_u64(PSEC_PER_SEC + cfg->hs_clk_rate - 1,
++			   cfg->hs_clk_rate);
++	u32 hs_prep, hs_zero, hs_trail, hs_exit, clk_zero, clk_trail;
++	u32 lpx, wakeup;
++	s64 rest;
++
++	hs_prep = k1_dphy_cycles(cfg->hs_prepare, period);
++
++	rest = (s64)cfg->hs_prepare + cfg->hs_zero -
++	       (u64)(hs_prep + 1) * period - 24 * ui;
++	hs_zero = div_s64(rest, period) + 4;
++
++	hs_trail = k1_dphy_cycles(cfg->hs_trail, period);
++	hs_trail = hs_trail > 3 ? hs_trail - 3 : 0;
++
++	hs_exit = k1_dphy_cycles(cfg->hs_exit, period);
++
++	rest = (s64)cfg->clk_prepare + cfg->clk_zero -
++	       (u64)(hs_prep + 1) * period;
++	clk_zero = div_s64(max_t(s64, rest, 0), period) + 1;
++
++	clk_trail = k1_dphy_cycles(cfg->clk_trail, period);
++
++	lpx = k1_dphy_cycles(max_t(u32, cfg->lpx, K1_DPHY_MIN_LPX_PS), period);
++
++	wakeup = k1_dphy_cycles(cfg->wakeup * (PSEC_PER_SEC / USEC_PER_SEC),
++				period);
++	wakeup = min_t(u32, wakeup, 0xffff);
++
++	writel(hs_exit << 24 | hs_trail << 16 | hs_zero << 8 | hs_prep,
++	       dphy->base + K1_DPHY_TIME_0);
++	writel((5 * lpx - 1) << 24 | (4 * lpx - 1) << 16 | wakeup,
++	       dphy->base + K1_DPHY_TIME_1);
++	writel(hs_exit << 24 | clk_trail << 16 | clk_zero << 8 | lpx,
++	       dphy->base + K1_DPHY_TIME_2);
++	writel(lpx << 8 | K1_DPHY_REQ_READY, dphy->base + K1_DPHY_TIME_3);
++}
++
++static int k1_dphy_init(struct phy *phy)
++{
++	struct k1_dphy *dphy = phy_get_drvdata(phy);
++	int ret;
++
++	ret = clk_enable(dphy->bus_clk);
++	if (ret)
++		return ret;
++
++	return clk_enable(dphy->esc_clk);
++}
++
++static int k1_dphy_exit(struct phy *phy)
++{
++	struct k1_dphy *dphy = phy_get_drvdata(phy);
++
++	clk_disable(dphy->esc_clk);
++	clk_disable(dphy->bus_clk);
++
++	return 0;
++}
++
++static int k1_dphy_configure(struct phy *phy, union phy_configure_opts *opts)
++{
++	struct k1_dphy *dphy = phy_get_drvdata(phy);
++	struct phy_configure_opts_mipi_dphy *cfg = &opts->mipi_dphy;
++
++	if (!cfg->lanes || cfg->lanes > K1_DPHY_MAX_LANES ||
++	    !cfg->hs_clk_rate || cfg->hs_clk_rate > K1_DPHY_MAX_HS_RATE)
++		return -EINVAL;
++
++	dphy->cfg = *cfg;
++
++	return 0;
++}
++
++static int k1_dphy_power_on(struct phy *phy)
++{
++	struct k1_dphy *dphy = phy_get_drvdata(phy);
++	int ret;
++
++	ret = regulator_enable(dphy->avdd12);
++	if (ret)
++		return ret;
++
++	ret = clk_enable(dphy->hs_clk);
++	if (ret)
++		goto err_supply;
++
++	if (clk_get_rate(dphy->hs_clk) < dphy->cfg.hs_clk_rate) {
++		ret = -EINVAL;
++		goto err_clk;
++	}
++
++	writel(K1_DPHY_ANA_PWR_CTRL_RST_N | K1_DPHY_ANA_PWR_CTRL_PU,
++	       dphy->base + K1_DPHY_ANA_PWR_CTRL);
++	writel(K1_DPHY_CTRL_1_ADD_VALID | K1_DPHY_CTRL_1_VDD_VALID |
++	       K1_DPHY_CTRL_1_CONT_CLK, dphy->base + K1_DPHY_CTRL_1);
++
++	k1_dphy_set_timing(dphy, clk_get_rate(dphy->esc_clk));
++
++	writel(FIELD_PREP(K1_DPHY_CTRL_2_LANE_EN,
++			  GENMASK(dphy->cfg.lanes - 1, 0)),
++	       dphy->base + K1_DPHY_CTRL_2);
++
++	return 0;
++
++err_clk:
++	clk_disable(dphy->hs_clk);
++err_supply:
++	regulator_disable(dphy->avdd12);
++
++	return ret;
++}
++
++static int k1_dphy_power_off(struct phy *phy)
++{
++	struct k1_dphy *dphy = phy_get_drvdata(phy);
++
++	writel(0, dphy->base + K1_DPHY_CTRL_2);
++	writel(K1_DPHY_CTRL_1_ADD_VALID | K1_DPHY_CTRL_1_VDD_VALID,
++	       dphy->base + K1_DPHY_CTRL_1);
++	writel(0, dphy->base + K1_DPHY_ANA_PWR_CTRL);
++
++	clk_disable(dphy->hs_clk);
++
++	return regulator_disable(dphy->avdd12);
++}
++
++static const struct phy_ops k1_dphy_ops = {
++	.init = k1_dphy_init,
++	.exit = k1_dphy_exit,
++	.configure = k1_dphy_configure,
++	.power_on = k1_dphy_power_on,
++	.power_off = k1_dphy_power_off,
++};
++
++static int k1_dphy_probe(struct device *dev)
++{
++	struct phy_provider *provider;
++	struct reset_control *reset;
++	struct k1_dphy *dphy;
++	struct phy *phy;
++	int ret;
++
++	dphy = xzalloc(sizeof(*dphy));
++
++	dphy->base = dev_request_mem_region(dev, 0);
++	if (IS_ERR(dphy->base))
++		return PTR_ERR(dphy->base);
++
++	dphy->bus_clk = clk_get(dev, "bus");
++	if (IS_ERR(dphy->bus_clk))
++		return PTR_ERR(dphy->bus_clk);
++
++	dphy->esc_clk = clk_get(dev, "esc");
++	if (IS_ERR(dphy->esc_clk))
++		return PTR_ERR(dphy->esc_clk);
++
++	dphy->hs_clk = clk_get(dev, "hs");
++	if (IS_ERR(dphy->hs_clk))
++		return PTR_ERR(dphy->hs_clk);
++
++	dphy->avdd12 = regulator_get(dev, "avdd12");
++	if (IS_ERR(dphy->avdd12))
++		return dev_err_probe(dev, PTR_ERR(dphy->avdd12),
++				     "failed to get the 1.2 V supply\n");
++
++	reset = reset_control_get(dev, NULL);
++	if (IS_ERR(reset))
++		return PTR_ERR(reset);
++
++	ret = reset_control_deassert(reset);
++	if (ret)
++		return ret;
++
++	phy = phy_create(dev, NULL, &k1_dphy_ops);
++	if (IS_ERR(phy))
++		return PTR_ERR(phy);
++
++	phy_set_drvdata(phy, dphy);
++
++	provider = of_phy_provider_register(dev, of_phy_simple_xlate);
++
++	return PTR_ERR_OR_ZERO(provider);
++}
++
++static const struct of_device_id k1_dphy_dt_ids[] = {
++	{ .compatible = "spacemit,k1-mipi-dphy" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, k1_dphy_dt_ids);
++
++static struct driver k1_dphy_driver = {
++	.name = "spacemit-k1-mipi-dphy",
++	.probe = k1_dphy_probe,
++	.of_compatible = DRV_OF_COMPAT(k1_dphy_dt_ids),
++};
++device_platform_driver(k1_dphy_driver);
+-- 
+2.98.0
+

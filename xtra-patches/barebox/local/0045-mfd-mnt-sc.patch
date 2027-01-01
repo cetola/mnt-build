@@ -1,0 +1,273 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 21:00:00 -0800
+Subject: [PATCH] mfd: add MNT Reform system controller driver
+
+Based on Linux's mnt-sc.c. Provides the GPIOs for the display reset and the
+brightness unlock, and the display backlight. The controller often answers a
+valid command with an error, so retry. No idea why yet.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/mfd/Kconfig  |   6 ++
+ drivers/mfd/Makefile |   1 +
+ drivers/mfd/mnt-sc.c | 223 +++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 230 insertions(+)
+ create mode 100644 drivers/mfd/mnt-sc.c
+
+diff --git a/drivers/mfd/Kconfig b/drivers/mfd/Kconfig
+index 305a79baca..fac78d3e5a 100644
+--- a/drivers/mfd/Kconfig
++++ b/drivers/mfd/Kconfig
+@@ -167,4 +167,10 @@ config MFD_HGS_EFI
+ 	  (EFI) Co-Processor device found on several devices in the System1600
+ 	  platform.
+ 
++config MFD_MNT_SC
++	bool "MNT Reform system controller"
++	depends on SPI && GPIOLIB
++	help
++	  The system controller of MNT Reform laptops, reached over SPI.
++
+ endmenu
+diff --git a/drivers/mfd/Makefile b/drivers/mfd/Makefile
+index ae36d40d51..8ebabadd95 100644
+--- a/drivers/mfd/Makefile
++++ b/drivers/mfd/Makefile
+@@ -28,3 +28,4 @@ obj-$(CONFIG_MFD_ROHM_BD718XX)	+= rohm-bd718x7.o
+ obj-$(CONFIG_MFD_PCA9450)	+= pca9450.o
+ obj-$(CONFIG_MFD_TPS65219)	+= tps65219.o
+ obj-$(CONFIG_MFD_HGS_EFI)	+= hgs-efi.o
++obj-$(CONFIG_MFD_MNT_SC)	+= mnt-sc.o
+diff --git a/drivers/mfd/mnt-sc.c b/drivers/mfd/mnt-sc.c
+new file mode 100644
+index 0000000000..a1ebcac4bd
+--- /dev/null
++++ b/drivers/mfd/mnt-sc.c
+@@ -0,0 +1,223 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MNT Reform system controller, based on Linux's mnt-sc.c
++ *
++ * Copyright 2022 nanocodebug <nanocodebug@gmail.com>
++ * Copyright 2023 Michael Fincham <michael@hotplate.co.nz>
++ * Copyright 2024 Michal Suchánek <hramrach@gmail.com>
++ * Copyright 2023-2025 Johannes Schauer Marin Rodrigues <josch@mister-muffin.de>
++ * Copyright 2024-2026 Lucie Hartmann <lucie@mntre.com>
++ */
++
++#include <common.h>
++#include <driver.h>
++#include <gpio.h>
++#include <init.h>
++#include <clock.h>
++#include <of.h>
++#include <spi/spi.h>
++#include <video/backlight.h>
++
++#define MNT_SC_CHUNK		8
++#define MNT_SC_RX_SZ		32
++#define MNT_SC_RX_POLLS		2000
++#define MNT_SC_RETRIES		10
++#define MNT_SC_NGPIO		10
++
++struct mnt_sc {
++	struct spi_device *spi;
++	struct gpio_chip gpio;
++	struct backlight_device backlight;
++};
++
++static int mnt_sc_xfer(struct mnt_sc *sc, const char *cmd, char *resp)
++{
++	size_t len = strlen(cmd), i, n = 0;
++	int polls = 0, depth = 0, ret;
++	u8 c;
++
++	for (i = 0; i < len; i += MNT_SC_CHUNK) {
++		u8 chunk[MNT_SC_CHUNK] = { };
++
++		memcpy(chunk, cmd + i, min_t(size_t, len - i, MNT_SC_CHUNK));
++		ret = spi_write(sc->spi, chunk, sizeof(chunk));
++		if (ret)
++			return ret;
++		udelay(1000);
++	}
++
++	while (polls < MNT_SC_RX_POLLS) {
++		ret = spi_read(sc->spi, &c, 1);
++		if (ret)
++			return ret;
++
++		if (c == 0 || c == 0xff) {
++			udelay(10);
++			polls++;
++		} else if (c == '(') {
++			depth++;
++		} else if (c == ')') {
++			if (depth && --depth == 0) {
++				resp[n] = '\0';
++				return strncmp(resp, "err ", 4) ? 0 : -EIO;
++			}
++		} else if (depth == 1) {
++			if (n == MNT_SC_RX_SZ - 1)
++				break;
++			resp[n++] = c;
++		} else {
++			polls++;
++		}
++	}
++
++	return -EIO;
++}
++
++static int mnt_sc_command(struct mnt_sc *sc, const char *cmd, char *resp)
++{
++	int i, ret = -EIO;
++
++	for (i = 0; i < MNT_SC_RETRIES && ret; i++) {
++		ret = mnt_sc_xfer(sc, cmd, resp);
++		udelay(1000);
++	}
++
++	return ret;
++}
++
++static int mnt_sc_read_string(struct mnt_sc *sc, const char *cmd, char str[9])
++{
++	char resp[MNT_SC_RX_SZ];
++	__le64 val;
++	u64 num;
++	int ret;
++
++	ret = mnt_sc_command(sc, cmd, resp);
++	if (ret)
++		return ret;
++
++	ret = kstrtoull(resp, 10, &num);
++	if (ret)
++		return ret;
++
++	val = cpu_to_le64(num);
++	memcpy(str, &val, sizeof(val));
++	str[sizeof(val)] = '\0';
++
++	return 0;
++}
++
++static int mnt_sc_print_firmware(struct mnt_sc *sc, struct device *dev)
++{
++	static const char * const cmds[] = { "(0f)", "(1f)", "(2f)" };
++	char str[ARRAY_SIZE(cmds)][9];
++	int i, ret;
++
++	for (i = 0; i < ARRAY_SIZE(cmds); i++) {
++		ret = mnt_sc_read_string(sc, cmds[i], str[i]);
++		if (ret)
++			return ret;
++	}
++
++	dev_info(dev, "system controller firmware: %s %s %s\n",
++		 str[0], str[1], str[2]);
++
++	return 0;
++}
++
++static int mnt_sc_gpio_set(struct gpio_chip *chip, unsigned int gpio, int value)
++{
++	struct mnt_sc *sc = container_of(chip, struct mnt_sc, gpio);
++	char cmd[32], resp[MNT_SC_RX_SZ];
++
++	snprintf(cmd, sizeof(cmd), "(set-gpio %u %d)", gpio, !!value);
++
++	return mnt_sc_command(sc, cmd, resp);
++}
++
++static int mnt_sc_gpio_direction_output(struct gpio_chip *chip,
++					unsigned int gpio, int value)
++{
++	return mnt_sc_gpio_set(chip, gpio, value);
++}
++
++static int mnt_sc_gpio_get_direction(struct gpio_chip *chip, unsigned int gpio)
++{
++	return GPIOF_DIR_OUT;
++}
++
++static struct gpio_ops mnt_sc_gpio_ops = {
++	.direction_output = mnt_sc_gpio_direction_output,
++	.get_direction = mnt_sc_gpio_get_direction,
++	.set = mnt_sc_gpio_set,
++};
++
++static int mnt_sc_backlight_set(struct backlight_device *bl, int brightness)
++{
++	struct mnt_sc *sc = container_of(bl, struct mnt_sc, backlight);
++	char cmd[32], resp[MNT_SC_RX_SZ];
++
++	snprintf(cmd, sizeof(cmd), "(set-lite %d)", brightness);
++
++	return mnt_sc_command(sc, cmd, resp);
++}
++
++static int mnt_sc_add_backlight(struct mnt_sc *sc, struct device *dev)
++{
++	struct device_node *np;
++
++	np = of_get_child_by_name(dev->of_node, "backlight");
++	if (!IS_ENABLED(CONFIG_DRIVER_VIDEO_BACKLIGHT) || !np)
++		return 0;
++
++	sc->backlight.dev.parent = dev;
++	sc->backlight.node = np;
++	sc->backlight.brightness_max = 100;
++	sc->backlight.brightness_default = 100;
++	sc->backlight.brightness_set = mnt_sc_backlight_set;
++
++	return backlight_register(&sc->backlight);
++}
++
++static int mnt_sc_probe(struct device *dev)
++{
++	struct mnt_sc *sc;
++	int ret;
++
++	sc = xzalloc(sizeof(*sc));
++	sc->spi = to_spi_device(dev);
++	sc->spi->mode = SPI_MODE_1;
++	sc->spi->bits_per_word = 8;
++
++	ret = sc->spi->master->setup(sc->spi);
++	if (ret)
++		return ret;
++
++	ret = mnt_sc_print_firmware(sc, dev);
++	if (ret)
++		return dev_err_probe(dev, ret, "no answer from system controller\n");
++
++	sc->gpio.dev = dev;
++	sc->gpio.ops = &mnt_sc_gpio_ops;
++	sc->gpio.base = -1;
++	sc->gpio.ngpio = MNT_SC_NGPIO;
++
++	ret = gpiochip_add(&sc->gpio);
++	if (ret)
++		return ret;
++
++	return mnt_sc_add_backlight(sc, dev);
++}
++
++static const struct of_device_id mnt_sc_dt_ids[] = {
++	{ .compatible = "mntre,system-controller" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, mnt_sc_dt_ids);
++
++static struct driver mnt_sc_driver = {
++	.name = "mnt-sc",
++	.probe = mnt_sc_probe,
++	.of_compatible = DRV_OF_COMPAT(mnt_sc_dt_ids),
++};
++device_spi_driver(mnt_sc_driver);
+-- 
+2.98.0
+

@@ -1,0 +1,229 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 21:00:00 -0800
+Subject: [PATCH] i2c: add SpacemiT K1 driver
+
+Based on Linux's i2c-k1.c. OpenSBI uses the PMIC bus after barebox, so restore
+the control register after each transfer.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/i2c/busses/Kconfig           |   8 ++
+ drivers/i2c/busses/Makefile          |   1 +
+ drivers/i2c/busses/i2c-spacemit-k1.c | 178 +++++++++++++++++++++++++++
+ 3 files changed, 187 insertions(+)
+ create mode 100644 drivers/i2c/busses/i2c-spacemit-k1.c
+
+diff --git a/drivers/i2c/busses/Kconfig b/drivers/i2c/busses/Kconfig
+index 16f039dfea..e48f483887 100644
+--- a/drivers/i2c/busses/Kconfig
++++ b/drivers/i2c/busses/Kconfig
+@@ -95,4 +95,12 @@ config I2C_EFI
+ 	help
+ 	  Say Y here to include support for the EFI I2C Master driver.
+ 
++config I2C_SPACEMIT_K1
++	bool "SpacemiT K1 I2C Master driver"
++	depends on RISCV || COMPILE_TEST
++	depends on OFDEVICE
++	help
++	  I2C controller of the SpacemiT K1 SoC. The previous boot stage
++	  must have set up the clock, reset, pins and bus speed.
++
+ endmenu
+diff --git a/drivers/i2c/busses/Makefile b/drivers/i2c/busses/Makefile
+index f7ae1d1f83..6f3d6d0c35 100644
+--- a/drivers/i2c/busses/Makefile
++++ b/drivers/i2c/busses/Makefile
+@@ -14,3 +14,4 @@ obj-$(CONFIG_I2C_DESIGNWARE)	+= i2c-designware.o
+ obj-$(CONFIG_I2C_STM32)		+= i2c-stm32.o
+ obj-$(CONFIG_I2C_RK3X)		+= i2c-rk3x.o
+ obj-$(CONFIG_I2C_CADENCE)	+= i2c-cadence.o
++obj-$(CONFIG_I2C_SPACEMIT_K1)	+= i2c-spacemit-k1.o
+diff --git a/drivers/i2c/busses/i2c-spacemit-k1.c b/drivers/i2c/busses/i2c-spacemit-k1.c
+new file mode 100644
+index 0000000000..27c46b302a
+--- /dev/null
++++ b/drivers/i2c/busses/i2c-spacemit-k1.c
+@@ -0,0 +1,178 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K1 I2C master, based on Linux's i2c-k1.c
++ *
++ * Copyright (C) 2024-2025 Troy Mitchell <troymitchell988@gmail.com>
++ */
++
++#include <common.h>
++#include <driver.h>
++#include <init.h>
++#include <io.h>
++#include <clock.h>
++#include <i2c/i2c.h>
++#include <linux/iopoll.h>
++
++#define K1_ICR			0x0
++#define K1_ICR_START		BIT(0)
++#define K1_ICR_STOP		BIT(1)
++#define K1_ICR_NAK		BIT(2)
++#define K1_ICR_TB		BIT(3)
++#define K1_ICR_MODE_FAST	BIT(8)
++#define K1_ICR_UR		BIT(10)
++#define K1_ICR_SCLE		BIT(13)
++#define K1_ICR_IUE		BIT(14)
++#define K1_ICR_GCD		BIT(21)
++#define K1_ICR_MSDE		BIT(26)
++
++#define K1_ISR			0x4
++#define K1_ISR_NAK		BIT(14)
++#define K1_ISR_UB		BIT(15)
++#define K1_ISR_IBB		BIT(16)
++#define K1_ISR_ALD		BIT(18)
++#define K1_ISR_ITE		BIT(19)
++#define K1_ISR_IRF		BIT(20)
++#define K1_ISR_BED		BIT(22)
++#define K1_ISR_CLEAR		GENMASK(31, 18)
++
++#define K1_IDBR			0xc
++
++#define K1_TIMEOUT_US		(100 * USEC_PER_MSEC)
++
++struct k1_i2c {
++	struct i2c_adapter adapter;
++	void __iomem *base;
++	u32 cr;
++};
++
++static int k1_i2c_byte(struct k1_i2c *i2c, u32 flags, u32 done)
++{
++	u32 sr;
++	int ret;
++
++	writel(i2c->cr | K1_ICR_TB | flags, i2c->base + K1_ICR);
++
++	ret = readl_poll_timeout(i2c->base + K1_ISR, sr,
++				 sr & (done | K1_ISR_BED | K1_ISR_ALD),
++				 K1_TIMEOUT_US);
++	if (ret)
++		return ret;
++
++	writel(sr & K1_ISR_CLEAR, i2c->base + K1_ISR);
++
++	if (sr & (K1_ISR_BED | K1_ISR_ALD))
++		return -EIO;
++
++	if (done == K1_ISR_ITE && (sr & K1_ISR_NAK))
++		return -ENXIO;
++
++	return 0;
++}
++
++static int k1_i2c_msg(struct k1_i2c *i2c, struct i2c_msg *msg, bool last)
++{
++	bool read = msg->flags & I2C_M_RD;
++	int i, ret;
++
++	writel(msg->addr << 1 | read, i2c->base + K1_IDBR);
++	ret = k1_i2c_byte(i2c, K1_ICR_START |
++			  (last && !msg->len ? K1_ICR_STOP : 0), K1_ISR_ITE);
++	if (ret)
++		return ret;
++
++	for (i = 0; i < msg->len; i++) {
++		bool end = i == msg->len - 1;
++		u32 flags = last && end ? K1_ICR_STOP : 0;
++
++		if (read) {
++			ret = k1_i2c_byte(i2c, flags | (end ? K1_ICR_NAK : 0),
++					  K1_ISR_IRF);
++			if (ret)
++				return ret;
++			msg->buf[i] = readl(i2c->base + K1_IDBR);
++		} else {
++			writel(msg->buf[i], i2c->base + K1_IDBR);
++			ret = k1_i2c_byte(i2c, flags, K1_ISR_ITE);
++			if (ret)
++				return ret;
++		}
++	}
++
++	return 0;
++}
++
++static int k1_i2c_xfer(struct i2c_adapter *adapter, struct i2c_msg *msgs,
++		       int num)
++{
++	struct k1_i2c *i2c = container_of(adapter, struct k1_i2c, adapter);
++	u32 old = readl(i2c->base + K1_ICR);
++	u32 sr;
++	int i, ret;
++
++	i2c->cr = (old & K1_ICR_MODE_FAST) | K1_ICR_IUE | K1_ICR_SCLE |
++		  K1_ICR_GCD | K1_ICR_MSDE;
++
++	ret = readl_poll_timeout(i2c->base + K1_ISR, sr,
++				 !(sr & (K1_ISR_UB | K1_ISR_IBB)),
++				 K1_TIMEOUT_US);
++	if (ret)
++		goto reset;
++
++	writel(K1_ISR_CLEAR, i2c->base + K1_ISR);
++	writel(i2c->cr, i2c->base + K1_ICR);
++
++	for (i = 0; i < num; i++) {
++		ret = k1_i2c_msg(i2c, &msgs[i], i == num - 1);
++		if (ret)
++			goto reset;
++	}
++
++	ret = readl_poll_timeout(i2c->base + K1_ISR, sr,
++				 !(sr & (K1_ISR_UB | K1_ISR_IBB)),
++				 K1_TIMEOUT_US);
++	if (ret)
++		goto reset;
++
++	writel(old, i2c->base + K1_ICR);
++
++	return num;
++
++reset:
++	writel(K1_ICR_UR, i2c->base + K1_ICR);
++	udelay(5);
++	writel(0, i2c->base + K1_ICR);
++	writel(old, i2c->base + K1_ICR);
++
++	return ret;
++}
++
++static int k1_i2c_probe(struct device *dev)
++{
++	struct k1_i2c *i2c;
++
++	i2c = xzalloc(sizeof(*i2c));
++
++	i2c->base = dev_request_mem_region(dev, 0);
++	if (IS_ERR(i2c->base))
++		return PTR_ERR(i2c->base);
++
++	i2c->adapter.master_xfer = k1_i2c_xfer;
++	i2c->adapter.nr = dev->id;
++	i2c->adapter.dev.parent = dev;
++	i2c->adapter.dev.of_node = dev->of_node;
++
++	return i2c_add_numbered_adapter(&i2c->adapter);
++}
++
++static const struct of_device_id k1_i2c_dt_ids[] = {
++	{ .compatible = "spacemit,k1-i2c" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, k1_i2c_dt_ids);
++
++static struct driver k1_i2c_driver = {
++	.name = "i2c-spacemit-k1",
++	.probe = k1_i2c_probe,
++	.of_compatible = DRV_OF_COMPAT(k1_i2c_dt_ids),
++};
++coredevice_platform_driver(k1_i2c_driver);
+-- 
+2.98.0
+

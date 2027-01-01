@@ -9,8 +9,8 @@ the memory controller, as U-Boot does, and add the second bank.
 Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
  arch/riscv/lib/Makefile      |  1 +
- arch/riscv/lib/spacemit-k1.c | 51 ++++++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 52 insertions(+)
+ arch/riscv/lib/spacemit-k1.c | 55 ++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 56 insertions(+)
 
 diff --git a/arch/riscv/lib/Makefile b/arch/riscv/lib/Makefile
 index 69324808..7227fb11 100644
@@ -26,9 +26,13 @@ new file mode 100644
 index 00000000..e4c68a3a
 --- /dev/null
 +++ b/arch/riscv/lib/spacemit-k1.c
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,55 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
-+/* DRAM size detection, based on U-Boot's arch/riscv/cpu/k1/dram.c */
++/*
++ * DRAM size detection, based on U-Boot's arch/riscv/cpu/k1/dram.c
++ *
++ * Copyright (c) 2024, Kongyang Liu <seashell11234455@gmail.com>
++ */
 +
 +#include <common.h>
 +#include <init.h>

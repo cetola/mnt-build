@@ -1,0 +1,122 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 21:00:00 -0800
+Subject: [PATCH] regulator: add SpacemiT P1 driver
+
+Only dldo1, which supplies 1.2 V to the MIPI D-PHY.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/regulator/Kconfig       |  8 ++++
+ drivers/regulator/Makefile      |  1 +
+ drivers/regulator/spacemit-p1.c | 72 +++++++++++++++++++++++++++++++++
+ 3 files changed, 81 insertions(+)
+ create mode 100644 drivers/regulator/spacemit-p1.c
+
+diff --git a/drivers/regulator/Kconfig b/drivers/regulator/Kconfig
+index 9b1a3fec98..02b6309ac6 100644
+--- a/drivers/regulator/Kconfig
++++ b/drivers/regulator/Kconfig
+@@ -97,4 +97,12 @@ config REGULATOR_PCA9450
+ 	  Say y here to support the NXP PCA9450A/PCA9450B/PCA9450C PMIC
+ 	  regulator driver.
+ 
++config REGULATOR_SPACEMIT_P1
++	bool "SpacemiT P1 PMIC"
++	depends on I2C && OFDEVICE
++	select REGMAP_I2C
++	help
++	  Regulators of the SpacemiT P1 power management chip. Only the
++	  supply of the MIPI DSI D-PHY is handled.
++
+ endif
+diff --git a/drivers/regulator/Makefile b/drivers/regulator/Makefile
+index 3569c1778c..2bd1eee240 100644
+--- a/drivers/regulator/Makefile
++++ b/drivers/regulator/Makefile
+@@ -13,3 +13,4 @@ obj-$(CONFIG_REGULATOR_ARM_SCMI) += scmi-regulator.o
+ obj-$(CONFIG_REGULATOR_RK808)   += rk808-regulator.o
+ obj-$(CONFIG_REGULATOR_TPS65219) += tps65219-regulator.o
+ obj-$(CONFIG_REGULATOR_PCA9450)	+= pca9450-regulator.o
++obj-$(CONFIG_REGULATOR_SPACEMIT_P1) += spacemit-p1.o
+diff --git a/drivers/regulator/spacemit-p1.c b/drivers/regulator/spacemit-p1.c
+new file mode 100644
+index 0000000000..d991b9866a
+--- /dev/null
++++ b/drivers/regulator/spacemit-p1.c
+@@ -0,0 +1,72 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT P1 PMIC, based on Linux's spacemit-p1.c
++ *
++ * Copyright (C) 2025 by RISCstar Solutions Corporation.
++ * Copyright (c) 2023, SPACEMIT Co., Ltd
++ */
++
++#include <common.h>
++#include <driver.h>
++#include <init.h>
++#include <regulator.h>
++#include <i2c/i2c.h>
++#include <linux/regmap.h>
++
++#define P1_DLDO1_CTRL		0x67
++
++static const struct regulator_ops p1_regulator_ops = {
++	.enable = regulator_enable_regmap,
++	.disable = regulator_disable_regmap,
++	.is_enabled = regulator_is_enabled_regmap,
++};
++
++static const struct regulator_desc p1_dldo1_desc = {
++	.name = "dldo1",
++	.ops = &p1_regulator_ops,
++	.enable_reg = P1_DLDO1_CTRL,
++	.enable_mask = BIT(0),
++	.fixed_uV = 1200000,
++	.n_voltages = 1,
++};
++
++static const struct regmap_config p1_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = 0xff,
++};
++
++static int p1_probe(struct device *dev)
++{
++	struct regulator_dev *rdev;
++	struct device_node *np;
++
++	np = of_get_child_by_name(dev->of_node, "regulators");
++	if (np)
++		np = of_get_child_by_name(np, "dldo1");
++	if (!np)
++		return -ENODEV;
++
++	rdev = xzalloc(sizeof(*rdev));
++	rdev->desc = &p1_dldo1_desc;
++	rdev->dev = dev;
++
++	rdev->regmap = regmap_init_i2c(to_i2c_client(dev), &p1_regmap_config);
++	if (IS_ERR(rdev->regmap))
++		return PTR_ERR(rdev->regmap);
++
++	return of_regulator_register(rdev, np);
++}
++
++static const struct of_device_id p1_dt_ids[] = {
++	{ .compatible = "spacemit,p1" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, p1_dt_ids);
++
++static struct driver p1_driver = {
++	.name = "spacemit-p1",
++	.probe = p1_probe,
++	.of_compatible = DRV_OF_COMPAT(p1_dt_ids),
++};
++coredevice_i2c_driver(p1_driver);
+-- 
+2.98.0
+

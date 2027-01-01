@@ -1,0 +1,588 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephano Cetola <stephano@cetola.net>
+Date: Thu, 31 Dec 2026 21:00:00 -0800
+Subject: [PATCH] video: add SpacemiT K1 display controller driver
+
+Based on Linux's spacemit-k1-dpu.c: one XRGB8888 framebuffer on the pipeline
+that feeds the DSI host. The display does not snoop the CPU caches and barebox
+has no cache maintenance for RISC-V, so clean the framebuffer with cbo.clean.
+
+Signed-off-by: Stephano Cetola <stephano@cetola.net>
+---
+ drivers/video/Kconfig           |   8 +
+ drivers/video/Makefile          |   1 +
+ drivers/video/spacemit-k1-dpu.c | 535 ++++++++++++++++++++++++++++++++
+ 3 files changed, 544 insertions(+)
+ create mode 100644 drivers/video/spacemit-k1-dpu.c
+
+diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
+index 70abe12c49..46d703edfb 100644
+--- a/drivers/video/Kconfig
++++ b/drivers/video/Kconfig
+@@ -333,4 +333,12 @@ config DRIVER_VIDEO_SPACEMIT_K1_DSI
+ 	help
+ 	  MIPI DSI host controller of the SpacemiT K1 SoC.
+ 
++config DRIVER_VIDEO_SPACEMIT_K1_DPU
++	bool "SpacemiT K1 display controller"
++	depends on DRIVER_VIDEO_SPACEMIT_K1_DSI
++	depends on RISCV
++	help
++	  Framebuffer driver for the display controller of the SpacemiT K1
++	  SoC, which feeds the MIPI DSI host.
++
+ endif
+diff --git a/drivers/video/Makefile b/drivers/video/Makefile
+index a5001fab9f..39d3075714 100644
+--- a/drivers/video/Makefile
++++ b/drivers/video/Makefile
+@@ -44,4 +44,5 @@ obj-$(CONFIG_DRIVER_VIDEO_DW_MIPI_DSI2) += dw_mipi_dsi2.o
+ obj-$(CONFIG_DRIVER_VIDEO_BOCHS) += bochs/
+ obj-$(CONFIG_DRIVER_VIDEO_ROCKCHIP) += rockchip/
+ obj-$(CONFIG_DRIVER_VIDEO_FSL_LDB) += fsl-ldb.o
++obj-$(CONFIG_DRIVER_VIDEO_SPACEMIT_K1_DPU) += spacemit-k1-dpu.o
+ obj-$(CONFIG_DRIVER_VIDEO_SPACEMIT_K1_DSI) += spacemit-k1-dsi.o
+diff --git a/drivers/video/spacemit-k1-dpu.c b/drivers/video/spacemit-k1-dpu.c
+new file mode 100644
+index 0000000000..ddac554ca4
+--- /dev/null
++++ b/drivers/video/spacemit-k1-dpu.c
+@@ -0,0 +1,535 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K1 display controller, based on Linux's spacemit-k1-dpu.c
++ *
++ * Copyright (C) 2023 Spacemit Co., Ltd.
++ * Copyright (C) 2026 Stephano Cetola <stephano@cetola.net>
++ */
++
++#include <common.h>
++#include <dma.h>
++#include <driver.h>
++#include <fb.h>
++#include <init.h>
++#include <io.h>
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/iopoll.h>
++#include <linux/reset.h>
++#include <linux/sizes.h>
++#include <video/vpl.h>
++
++#define K1_DPU_CTL2_ENABLE		0x560
++#define  K1_DPU_CTL2_ENABLE_RCH		GENMASK(11, 0)
++#define  K1_DPU_CTL2_ENABLE_OUTCTL	BIT(18)
++#define K1_DPU_CTL2_CFG			0x56c
++#define  K1_DPU_CTL2_CFG_RDY		BIT(0)
++#define K1_DPU_CTL2_MODE		0x588
++#define  K1_DPU_CTL2_MODE_VIDEO		BIT(0)
++#define  K1_DPU_CTL2_MODE_DEBUG		BIT(1)
++#define  K1_DPU_CTL2_MODE_INTER1	GENMASK(11, 8)
++#define K1_DPU_CTL2_START		0x58c
++#define  K1_DPU_CTL2_START_SW		BIT(0)
++
++#define K1_DPU_INT_MASK			0x910
++#define K1_DPU_INT_STATUS		0x938
++
++#define K1_DPU_DMA_ARB			0xa04
++#define  K1_DPU_DMA_ARB_RR_RATIO	GENMASK(7, 0)
++#define  K1_DPU_DMA_ARB_RR_MODE		BIT(12)
++#define  K1_DPU_DMA_ARB_PIXEL_TH	GENMASK(21, 16)
++#define K1_DPU_DMA_TIMEOUT		0xa08
++#define  K1_DPU_DMA_TIMEOUT_READ	GENMASK(15, 0)
++#define  K1_DPU_DMA_TIMEOUT_WRITE	GENMASK(31, 16)
++#define K1_DPU_DMA_CTRL0		0xa0c
++#define  K1_DPU_DMA_CTRL0_BURST		GENMASK(5, 3)
++#define K1_DPU_DMA_QOS			0xa1c
++#define  K1_DPU_DMA_QOS_ONLINE_READ	GENMASK(3, 0)
++#define  K1_DPU_DMA_QOS_OFFLINE_READ	GENMASK(7, 4)
++#define  K1_DPU_DMA_QOS_ONLINE_WRITE	GENMASK(11, 8)
++#define  K1_DPU_DMA_QOS_OFFLINE_WRITE	GENMASK(15, 12)
++#define  K1_DPU_DMA_QOS_CMDLIST		GENMASK(19, 16)
++#define  K1_DPU_QOS_LOW			2
++#define  K1_DPU_QOS_NORMAL		3
++#define  K1_DPU_QOS_HIGH		4
++#define K1_DPU_DMA_OUTS0		0xa20
++#define  K1_DPU_DMA_OUTS0_READ		GENMASK(7, 0)
++#define  K1_DPU_DMA_OUTS0_WRITE		GENMASK(15, 8)
++
++#define K1_DPU_RDMA(ch)			(0xa80 + (ch) * 0x100)
++#define K1_DPU_RDMA_CTRL		0x00
++#define  K1_DPU_RDMA_CTRL_OUTSTANDING	GENMASK(6, 2)
++#define  K1_DPU_RDMA_CTRL_COMPOSER	GENMASK(14, 12)
++#define  K1_DPU_RDMA_CTRL_BURST_LEN	GENMASK(24, 17)
++#define K1_DPU_RDMA_Y_OFFSET		0x04
++#define K1_DPU_RDMA_ADDR_LOW		0x20
++#define K1_DPU_RDMA_ADDR_HIGH		0x24
++#define K1_DPU_RDMA_STRIDE		0x38
++#define K1_DPU_RDMA_SIZE		0x3c
++#define K1_DPU_RDMA_CROP_START		0x40
++#define K1_DPU_RDMA_CROP_END		0x44
++#define K1_DPU_RDMA_FORMAT		0x70
++#define  K1_DPU_RDMA_FORMAT_XRGB8888	8
++#define K1_DPU_RDMA_LINE_BUF		0x78
++#define  K1_DPU_RDMA_LINE_BUF_SIZE	GENMASK(15, 0)
++#define  K1_DPU_XY_LOW			GENMASK(15, 0)
++#define  K1_DPU_XY_HIGH			GENMASK(31, 16)
++
++#define K1_DPU_MMU_TIMEOUT		0x1680
++#define  K1_DPU_MMU_TIMEOUT_VALUE	0x0001ffff
++#define K1_DPU_MMU_PORT_SEL		0x1684
++#define K1_DPU_MMU_DMAC(n)		(0x168c + (n) * 4)
++#define  K1_DPU_MMU_DMAC_OUTSTANDING	GENMASK(23, 16)
++#define  K1_DPU_MMU_DMAC_BURST		GENMASK(26, 24)
++#define  K1_DPU_MMU_NUM_DMAC		4
++#define K1_DPU_MMU_TBU_CTRL(n)		(0x1780 + (n) * 0x40)
++
++#define K1_DPU_CMP(n)			(0x4600 + (n) * 0x300)
++#define K1_DPU_CMP_CTRL			0x00
++#define  K1_DPU_CMP_CTRL_EN		BIT(0)
++#define  K1_DPU_CMP_CTRL_WIDTH		GENMASK(23, 8)
++#define K1_DPU_CMP_HEIGHT		0x04
++#define K1_DPU_CMP_BG_R			0x08
++#define K1_DPU_CMP_BG_G			0x0c
++#define K1_DPU_CMP_BG_B			0x10
++#define K1_DPU_CMP_BG_A			0x14
++#define K1_DPU_CMP_LAYER(n)		(0x38 + (n) * 0x20)
++#define K1_DPU_LAYER_CTRL		0x00
++#define  K1_DPU_LAYER_CTRL_EN		BIT(0)
++#define  K1_DPU_LAYER_CTRL_CHANNEL	GENMASK(4, 1)
++#define K1_DPU_LAYER_LEFT		0x10
++#define  K1_DPU_LAYER_LEFT_X		GENMASK(23, 8)
++#define K1_DPU_LAYER_TOP_RIGHT		0x14
++#define K1_DPU_LAYER_BOTTOM		0x18
++#define  K1_DPU_LAYER_BOTTOM_Y		GENMASK(15, 0)
++#define  K1_DPU_LAYER_BLEND		GENMASK(17, 16)
++#define  K1_DPU_LAYER_BLEND_PREMULTI	1
++#define K1_DPU_LAYER_ALPHA		0x1c
++#define  K1_DPU_LAYER_ALPHA_PLANE	GENMASK(23, 16)
++
++#define K1_DPU_OUT2			0x18000
++#define K1_DPU_OUT_IN_SIZE		(K1_DPU_OUT2 + 0x00)
++#define K1_DPU_OUT_PROC			(K1_DPU_OUT2 + 0x14)
++#define  K1_DPU_OUT_PROC_SCALE_EN	BIT(0)
++#define  K1_DPU_OUT_PROC_DITHER_EN	BIT(1)
++#define K1_DPU_OUT_TIMING_CTRL		(K1_DPU_OUT2 + 0x18)
++#define  K1_DPU_OUT_TIMING_CTRL_EN	BIT(5)
++#define K1_DPU_OUT_HBLANK		(K1_DPU_OUT2 + 0x1c)
++#define K1_DPU_OUT_H_PORCH		(K1_DPU_OUT2 + 0x80)
++#define K1_DPU_OUT_V_PORCH		(K1_DPU_OUT2 + 0x84)
++#define  K1_DPU_OUT_PORCH_FRONT		GENMASK(11, 0)
++#define  K1_DPU_OUT_PORCH_BACK		GENMASK(27, 16)
++#define K1_DPU_OUT_SYNC			(K1_DPU_OUT2 + 0x88)
++#define  K1_DPU_OUT_SYNC_H_WIDTH	GENMASK(9, 0)
++#define  K1_DPU_OUT_SYNC_H_POL		BIT(12)
++#define  K1_DPU_OUT_SYNC_V_WIDTH	GENMASK(25, 16)
++#define  K1_DPU_OUT_SYNC_V_POL		BIT(28)
++#define K1_DPU_OUT_ACTIVE		(K1_DPU_OUT2 + 0x8c)
++#define K1_DPU_OUT_FORMAT		(K1_DPU_OUT2 + 0x90)
++#define  K1_DPU_OUT_FORMAT_RGB888	2
++#define K1_DPU_OUT_BG_RG		(K1_DPU_OUT2 + 0x98)
++#define K1_DPU_OUT_BG_B			(K1_DPU_OUT2 + 0x9c)
++#define K1_DPU_OUT_EOF_DELAY		(K1_DPU_OUT2 + 0xa4)
++#define  K1_DPU_OUT_EOF_DELAY_LINES	16
++#define K1_DPU_OUT_SOF_PRE		(K1_DPU_OUT2 + 0xa8)
++#define K1_DPU_OUT_CFG_LINE		(K1_DPU_OUT2 + 0xac)
++#define K1_DPU_OUT_IRQ_MASK		(K1_DPU_OUT2 + 0xb8)
++#define  K1_DPU_OUT_IRQ_EOF		(BIT(1) | BIT(6))
++#define  K1_DPU_OUT_IRQ_UNDERFLOW	(BIT(4) | BIT(9))
++#define K1_DPU_PP2_CTRL			(K1_DPU_OUT2 + 0x100)
++#define  K1_DPU_PP2_CTRL_EN		BIT(0)
++
++#define K1_DPU_RDMA_CHANNEL		1
++#define K1_DPU_COMPOSER			2
++#define K1_DPU_LAYER_SLOT		7
++#define K1_DPU_TBU			(K1_DPU_RDMA_CHANNEL * 2)
++#define K1_DPU_LINE_BUF_SIZE		0x570
++
++#define K1_DPU_CACHE_LINE		64
++
++struct k1_dpu {
++	struct device *dev;
++	void __iomem *base;
++	struct fb_info info;
++	struct vpl vpl;
++	struct vpl_bridge *bridge;
++	struct clk *clks[4];
++	struct reset_control *resets;
++	dma_addr_t fb_dma;
++	bool running;
++};
++
++static u32 k1_dpu_read(struct k1_dpu *dpu, u32 reg)
++{
++	return readl(dpu->base + reg);
++}
++
++static void k1_dpu_write(struct k1_dpu *dpu, u32 reg, u32 val)
++{
++	writel(val, dpu->base + reg);
++}
++
++static void k1_dpu_rmw(struct k1_dpu *dpu, u32 reg, u32 mask, u32 val)
++{
++	k1_dpu_write(dpu, reg, (k1_dpu_read(dpu, reg) & ~mask) | val);
++}
++
++static u32 k1_dpu_xy(u32 high, u32 low)
++{
++	return FIELD_PREP(K1_DPU_XY_HIGH, high) |
++	       FIELD_PREP(K1_DPU_XY_LOW, low);
++}
++
++static void k1_dpu_clean_range(void *start, size_t size)
++{
++	unsigned long end = (unsigned long)start + size;
++	unsigned long line = ALIGN_DOWN((unsigned long)start, K1_DPU_CACHE_LINE);
++
++	/* cbo.clean, spelled out for toolchains without Zicbom */
++	for (; line < end; line += K1_DPU_CACHE_LINE)
++		asm volatile(".insn i 0x0f, 2, x0, %0, 1" : : "r"(line) : "memory");
++	mb();
++}
++
++static void k1_dpu_init_dma(struct k1_dpu *dpu)
++{
++	unsigned int i;
++
++	k1_dpu_rmw(dpu, K1_DPU_DMA_ARB,
++		   K1_DPU_DMA_ARB_RR_RATIO | K1_DPU_DMA_ARB_RR_MODE |
++		   K1_DPU_DMA_ARB_PIXEL_TH,
++		   FIELD_PREP(K1_DPU_DMA_ARB_RR_RATIO, 0x10) |
++		   FIELD_PREP(K1_DPU_DMA_ARB_PIXEL_TH, 4));
++	k1_dpu_write(dpu, K1_DPU_DMA_TIMEOUT,
++		     FIELD_PREP(K1_DPU_DMA_TIMEOUT_READ, 0xfffe) |
++		     FIELD_PREP(K1_DPU_DMA_TIMEOUT_WRITE, 0xffff));
++	k1_dpu_rmw(dpu, K1_DPU_DMA_CTRL0, K1_DPU_DMA_CTRL0_BURST,
++		   FIELD_PREP(K1_DPU_DMA_CTRL0_BURST, 1));
++	k1_dpu_write(dpu, K1_DPU_DMA_QOS,
++		     FIELD_PREP(K1_DPU_DMA_QOS_ONLINE_READ, K1_DPU_QOS_NORMAL) |
++		     FIELD_PREP(K1_DPU_DMA_QOS_OFFLINE_READ, K1_DPU_QOS_LOW) |
++		     FIELD_PREP(K1_DPU_DMA_QOS_ONLINE_WRITE, K1_DPU_QOS_LOW) |
++		     FIELD_PREP(K1_DPU_DMA_QOS_OFFLINE_WRITE, K1_DPU_QOS_LOW) |
++		     FIELD_PREP(K1_DPU_DMA_QOS_CMDLIST, K1_DPU_QOS_HIGH));
++	k1_dpu_write(dpu, K1_DPU_DMA_OUTS0,
++		     FIELD_PREP(K1_DPU_DMA_OUTS0_READ, 8) |
++		     FIELD_PREP(K1_DPU_DMA_OUTS0_WRITE, 16));
++
++	k1_dpu_write(dpu, K1_DPU_MMU_TIMEOUT, K1_DPU_MMU_TIMEOUT_VALUE);
++	k1_dpu_write(dpu, K1_DPU_MMU_PORT_SEL, 0);
++	k1_dpu_rmw(dpu, K1_DPU_MMU_DMAC(0), K1_DPU_MMU_DMAC_BURST,
++		   FIELD_PREP(K1_DPU_MMU_DMAC_BURST, 1));
++	for (i = 0; i < K1_DPU_MMU_NUM_DMAC; i++)
++		k1_dpu_rmw(dpu, K1_DPU_MMU_DMAC(i), K1_DPU_MMU_DMAC_OUTSTANDING,
++			   FIELD_PREP(K1_DPU_MMU_DMAC_OUTSTANDING, 8));
++	k1_dpu_write(dpu, K1_DPU_MMU_TBU_CTRL(K1_DPU_TBU), 0);
++}
++
++static void k1_dpu_init_output(struct k1_dpu *dpu,
++			       const struct fb_videomode *mode)
++{
++	u32 cmp = K1_DPU_CMP(K1_DPU_COMPOSER);
++	u32 size = k1_dpu_xy(mode->yres, mode->xres);
++
++	k1_dpu_write(dpu, cmp + K1_DPU_CMP_BG_R, 0);
++	k1_dpu_write(dpu, cmp + K1_DPU_CMP_BG_G, 0);
++	k1_dpu_write(dpu, cmp + K1_DPU_CMP_BG_B, 0);
++	k1_dpu_write(dpu, cmp + K1_DPU_CMP_BG_A, 0xff);
++	k1_dpu_write(dpu, cmp + K1_DPU_CMP_CTRL,
++		     K1_DPU_CMP_CTRL_EN |
++		     FIELD_PREP(K1_DPU_CMP_CTRL_WIDTH, mode->xres));
++	k1_dpu_write(dpu, cmp + K1_DPU_CMP_HEIGHT, mode->yres);
++
++	k1_dpu_write(dpu, K1_DPU_OUT_IN_SIZE, size);
++	k1_dpu_rmw(dpu, K1_DPU_OUT_PROC,
++		   K1_DPU_OUT_PROC_SCALE_EN | K1_DPU_OUT_PROC_DITHER_EN,
++		   K1_DPU_OUT_PROC_DITHER_EN);
++	k1_dpu_write(dpu, K1_DPU_OUT_TIMING_CTRL, K1_DPU_OUT_TIMING_CTRL_EN);
++	k1_dpu_write(dpu, K1_DPU_OUT_HBLANK, 0);
++	k1_dpu_write(dpu, K1_DPU_OUT_BG_RG, 0);
++	k1_dpu_write(dpu, K1_DPU_OUT_BG_B, 0);
++	k1_dpu_write(dpu, K1_DPU_OUT_SOF_PRE, 0);
++	k1_dpu_write(dpu, K1_DPU_OUT_CFG_LINE, 0);
++
++	k1_dpu_write(dpu, K1_DPU_OUT_H_PORCH,
++		     FIELD_PREP(K1_DPU_OUT_PORCH_FRONT,
++				mode->right_margin) |
++		     FIELD_PREP(K1_DPU_OUT_PORCH_BACK,
++				mode->left_margin));
++	k1_dpu_write(dpu, K1_DPU_OUT_V_PORCH,
++		     FIELD_PREP(K1_DPU_OUT_PORCH_FRONT,
++				mode->lower_margin) |
++		     FIELD_PREP(K1_DPU_OUT_PORCH_BACK,
++				mode->upper_margin));
++	k1_dpu_write(dpu, K1_DPU_OUT_SYNC,
++		     FIELD_PREP(K1_DPU_OUT_SYNC_H_WIDTH,
++				mode->hsync_len) |
++		     K1_DPU_OUT_SYNC_H_POL |
++		     FIELD_PREP(K1_DPU_OUT_SYNC_V_WIDTH,
++				mode->vsync_len) |
++		     K1_DPU_OUT_SYNC_V_POL);
++	k1_dpu_write(dpu, K1_DPU_OUT_ACTIVE, size);
++	k1_dpu_write(dpu, K1_DPU_OUT_FORMAT, K1_DPU_OUT_FORMAT_RGB888);
++	k1_dpu_write(dpu, K1_DPU_OUT_EOF_DELAY, K1_DPU_OUT_EOF_DELAY_LINES);
++	k1_dpu_write(dpu, K1_DPU_OUT_IRQ_MASK,
++		     K1_DPU_OUT_IRQ_EOF | K1_DPU_OUT_IRQ_UNDERFLOW);
++
++	k1_dpu_rmw(dpu, K1_DPU_CTL2_MODE,
++		   K1_DPU_CTL2_MODE_VIDEO | K1_DPU_CTL2_MODE_DEBUG |
++		   K1_DPU_CTL2_MODE_INTER1,
++		   K1_DPU_CTL2_MODE_VIDEO |
++		   FIELD_PREP(K1_DPU_CTL2_MODE_INTER1, 0xf));
++
++	k1_dpu_rmw(dpu, K1_DPU_PP2_CTRL, K1_DPU_PP2_CTRL_EN, 0);
++}
++
++static void k1_dpu_init_plane(struct k1_dpu *dpu)
++{
++	const struct fb_info *info = &dpu->info;
++	u32 rdma = K1_DPU_RDMA(K1_DPU_RDMA_CHANNEL);
++	u32 layer = K1_DPU_CMP(K1_DPU_COMPOSER) +
++		    K1_DPU_CMP_LAYER(K1_DPU_LAYER_SLOT);
++	u32 right = info->xres - 1, bottom = info->yres - 1;
++
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_CTRL,
++		     FIELD_PREP(K1_DPU_RDMA_CTRL_BURST_LEN, 0xf) |
++		     FIELD_PREP(K1_DPU_RDMA_CTRL_COMPOSER, K1_DPU_COMPOSER) |
++		     FIELD_PREP(K1_DPU_RDMA_CTRL_OUTSTANDING, 0xf));
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_Y_OFFSET, 0);
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_ADDR_LOW, lower_32_bits(dpu->fb_dma));
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_ADDR_HIGH, upper_32_bits(dpu->fb_dma));
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_STRIDE, info->line_length);
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_SIZE,
++		     k1_dpu_xy(info->yres, info->xres));
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_CROP_START, 0);
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_CROP_END, k1_dpu_xy(bottom, right));
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_FORMAT,
++		     K1_DPU_RDMA_FORMAT_XRGB8888);
++	k1_dpu_write(dpu, rdma + K1_DPU_RDMA_LINE_BUF,
++		     FIELD_PREP(K1_DPU_RDMA_LINE_BUF_SIZE, K1_DPU_LINE_BUF_SIZE));
++
++	k1_dpu_write(dpu, layer + K1_DPU_LAYER_LEFT, 0);
++	k1_dpu_write(dpu, layer + K1_DPU_LAYER_TOP_RIGHT, k1_dpu_xy(right, 0));
++	k1_dpu_write(dpu, layer + K1_DPU_LAYER_BOTTOM,
++		     FIELD_PREP(K1_DPU_LAYER_BOTTOM_Y, bottom) |
++		     FIELD_PREP(K1_DPU_LAYER_BLEND, K1_DPU_LAYER_BLEND_PREMULTI));
++	k1_dpu_rmw(dpu, layer + K1_DPU_LAYER_ALPHA, K1_DPU_LAYER_ALPHA_PLANE,
++		   FIELD_PREP(K1_DPU_LAYER_ALPHA_PLANE, 0xff));
++	k1_dpu_write(dpu, layer + K1_DPU_LAYER_CTRL,
++		     K1_DPU_LAYER_CTRL_EN |
++		     FIELD_PREP(K1_DPU_LAYER_CTRL_CHANNEL, K1_DPU_RDMA_CHANNEL));
++}
++
++static int k1_dpu_wait_cfg_taken(struct k1_dpu *dpu)
++{
++	u32 val;
++	int ret;
++
++	ret = readl_poll_timeout(dpu->base + K1_DPU_CTL2_CFG, val,
++				 !(val & K1_DPU_CTL2_CFG_RDY), 100000);
++	if (ret)
++		dev_err(dpu->dev, "configuration was not taken\n");
++
++	return ret;
++}
++
++static void k1_dpu_start(struct k1_dpu *dpu)
++{
++	k1_dpu_write(dpu, K1_DPU_CTL2_ENABLE,
++		     K1_DPU_CTL2_ENABLE_OUTCTL |
++		     FIELD_PREP(K1_DPU_CTL2_ENABLE_RCH, BIT(K1_DPU_RDMA_CHANNEL)));
++	k1_dpu_write(dpu, K1_DPU_CTL2_CFG, K1_DPU_CTL2_CFG_RDY);
++	k1_dpu_write(dpu, K1_DPU_CTL2_START, K1_DPU_CTL2_START_SW);
++}
++
++static void k1_dpu_stop(struct k1_dpu *dpu)
++{
++	k1_dpu_wait_cfg_taken(dpu);
++	k1_dpu_write(dpu, K1_DPU_OUT_TIMING_CTRL, 0);
++	k1_dpu_write(dpu, K1_DPU_CTL2_ENABLE, K1_DPU_CTL2_ENABLE_OUTCTL);
++	k1_dpu_write(dpu, K1_DPU_CTL2_CFG, K1_DPU_CTL2_CFG_RDY);
++	k1_dpu_wait_cfg_taken(dpu);
++}
++
++static void k1_dpu_clks_disable(struct k1_dpu *dpu, int n)
++{
++	while (n--)
++		clk_disable(dpu->clks[n]);
++}
++
++static void k1_dpu_fb_enable(struct fb_info *info)
++{
++	struct k1_dpu *dpu = info->priv;
++	int i, ret;
++
++	/* The DSI host shares the resets and may pulse them while preparing. */
++	ret = vpl_bridge_ioctl(dpu->bridge, VPL_PREPARE, info->mode);
++	if (ret) {
++		dev_err(dpu->dev, "failed to prepare the panel: %pe\n", ERR_PTR(ret));
++		return;
++	}
++
++	ret = reset_control_deassert(dpu->resets);
++	if (ret)
++		goto err_unprepare;
++
++	for (i = 0; i < ARRAY_SIZE(dpu->clks); i++) {
++		ret = clk_enable(dpu->clks[i]);
++		if (ret)
++			goto err_clks;
++	}
++
++	k1_dpu_write(dpu, K1_DPU_INT_MASK, 0);
++	k1_dpu_write(dpu, K1_DPU_INT_STATUS, ~0);
++	k1_dpu_init_output(dpu, info->mode);
++	k1_dpu_init_dma(dpu);
++	k1_dpu_init_plane(dpu);
++	k1_dpu_clean_range(info->screen_base, info->screen_size);
++
++	ret = vpl_bridge_ioctl(dpu->bridge, VPL_ENABLE, NULL);
++	if (ret)
++		dev_err(dpu->dev, "failed to enable the panel: %pe\n", ERR_PTR(ret));
++
++	k1_dpu_start(dpu);
++	dpu->running = true;
++
++	return;
++
++err_clks:
++	k1_dpu_clks_disable(dpu, i);
++err_unprepare:
++	vpl_bridge_ioctl(dpu->bridge, VPL_UNPREPARE, NULL);
++	dev_err(dpu->dev, "failed to power on: %pe\n", ERR_PTR(ret));
++}
++
++static void k1_dpu_fb_disable(struct fb_info *info)
++{
++	struct k1_dpu *dpu = info->priv;
++
++	if (!dpu->running)
++		return;
++
++	vpl_bridge_ioctl(dpu->bridge, VPL_DISABLE, NULL);
++	k1_dpu_stop(dpu);
++	dpu->running = false;
++	k1_dpu_clks_disable(dpu, ARRAY_SIZE(dpu->clks));
++	vpl_bridge_ioctl(dpu->bridge, VPL_UNPREPARE, NULL);
++}
++
++static void k1_dpu_fb_damage(struct fb_info *info, const struct fb_rect *rect)
++{
++	unsigned int bpp = info->bits_per_pixel / 8;
++	int y;
++
++	for (y = rect->y1; y < rect->y2; y++)
++		k1_dpu_clean_range(info->screen_base + y * info->line_length +
++				   rect->x1 * bpp, (rect->x2 - rect->x1) * bpp);
++}
++
++static void k1_dpu_fb_flush(struct fb_info *info)
++{
++	k1_dpu_clean_range(info->screen_base, info->screen_size);
++}
++
++static struct fb_ops k1_dpu_fb_ops = {
++	.fb_enable = k1_dpu_fb_enable,
++	.fb_disable = k1_dpu_fb_disable,
++	.fb_damage = k1_dpu_fb_damage,
++	.fb_flush = k1_dpu_fb_flush,
++};
++
++static int k1_dpu_probe(struct device *dev)
++{
++	static const char * const clk_names[] = { "pixel", "core", "bus", "esc" };
++	struct fb_info *info;
++	struct k1_dpu *dpu;
++	int i, ret;
++
++	dpu = xzalloc(sizeof(*dpu));
++	dpu->dev = dev;
++	dev->priv = dpu;
++	info = &dpu->info;
++
++	dpu->vpl.node = dev->of_node;
++	ret = vpl_register(&dpu->vpl);
++	if (ret)
++		return ret;
++
++	dpu->bridge = devm_vpl_of_get_bridge(dev, dev->of_node, 0, 0);
++	if (IS_ERR(dpu->bridge))
++		return dev_err_probe(dev, PTR_ERR(dpu->bridge),
++				     "failed to find the DSI host\n");
++
++	ret = vpl_bridge_ioctl(dpu->bridge, VPL_GET_VIDEOMODES, &info->modes);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to get the video mode\n");
++
++	dpu->base = dev_request_mem_region(dev, 0);
++	if (IS_ERR(dpu->base))
++		return PTR_ERR(dpu->base);
++
++	for (i = 0; i < ARRAY_SIZE(clk_names); i++) {
++		dpu->clks[i] = clk_get(dev, clk_names[i]);
++		if (IS_ERR(dpu->clks[i]))
++			return PTR_ERR(dpu->clks[i]);
++	}
++
++	dpu->resets = reset_control_array_get(dev);
++	if (IS_ERR(dpu->resets))
++		return PTR_ERR(dpu->resets);
++
++	info->priv = dpu;
++	info->fbops = &k1_dpu_fb_ops;
++	info->dev.parent = dev;
++	info->xres = info->modes.modes[0].xres;
++	info->yres = info->modes.modes[0].yres;
++	info->bits_per_pixel = 32;
++	info->red = (struct fb_bitfield){ .offset = 16, .length = 8 };
++	info->green = (struct fb_bitfield){ .offset = 8, .length = 8 };
++	info->blue = (struct fb_bitfield){ .offset = 0, .length = 8 };
++	info->screen_size = info->xres * info->yres * 4;
++
++	info->screen_base = dma_alloc_coherent(dev, info->screen_size,
++					       &dpu->fb_dma);
++	if (!info->screen_base)
++		return -ENOMEM;
++
++	/* Only the first 2 GiB appear at the same address on the display bus. */
++	if (dpu->fb_dma + info->screen_size > SZ_2G) {
++		dev_err(dev, "framebuffer at %pad is out of reach\n", &dpu->fb_dma);
++		ret = -ERANGE;
++		goto err_free;
++	}
++
++	ret = register_framebuffer(info);
++	if (ret)
++		goto err_free;
++
++	return 0;
++
++err_free:
++	dma_free_coherent(dev, info->screen_base, dpu->fb_dma, info->screen_size);
++
++	return ret;
++}
++
++static void k1_dpu_remove(struct device *dev)
++{
++	struct k1_dpu *dpu = dev->priv;
++
++	fb_disable(&dpu->info);
++}
++
++static const struct of_device_id k1_dpu_dt_ids[] = {
++	{ .compatible = "spacemit,k1-dpu" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, k1_dpu_dt_ids);
++
++static struct driver k1_dpu_driver = {
++	.name = "spacemit-k1-dpu",
++	.probe = k1_dpu_probe,
++	.remove = k1_dpu_remove,
++	.of_compatible = DRV_OF_COMPAT(k1_dpu_dt_ids),
++};
++device_platform_driver(k1_dpu_driver);
+-- 
+2.98.0
+

@@ -13,8 +13,8 @@ Signed-off-by: Stephano Cetola <stephano@cetola.net>
 ---
  drivers/mci/Kconfig             |   8 ++
  drivers/mci/Makefile            |   1 +
- drivers/mci/spacemit-k1-sdhci.c | 206 ++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 215 insertions(+)
+ drivers/mci/spacemit-k1-sdhci.c | 209 ++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 218 insertions(+)
 
 diff --git a/drivers/mci/Kconfig b/drivers/mci/Kconfig
 index eebf85db..809b54a5 100644
@@ -49,10 +49,13 @@ new file mode 100644
 index 00000000..e81bfa8f
 --- /dev/null
 +++ b/drivers/mci/spacemit-k1-sdhci.c
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,209 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * SpacemiT K1 SD card driver, based on Linux's sdhci-of-k1.c.
++ *
++ * Copyright (C) 2023-2025 SpacemiT (Hangzhou) Technology Co. Ltd
++ * Copyright (c) 2025 Yixun Lan <dlan@gentoo.org>
 + */
 +
 +#include <common.h>
