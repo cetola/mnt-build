@@ -1,7 +1,7 @@
 From a76f6f0803706a970dc7a4f2e9bf0d7da36efd84 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Mon, 14 Dec 2026 22:40:23 -0800
-Subject: [PATCH 2/7] wifi: rtw89: 8852bx: read the MAC address of SDIO devices
+Subject: [PATCH 2/7] WIP: wifi: rtw89: 8852bx: read the MAC address of SDIO devices
 
 __rtw8852bx_read_efuse() returns -EOPNOTSUPP for SDIO devices, because
 the switch on the bus type has no case for them. On the RTL8852BS the

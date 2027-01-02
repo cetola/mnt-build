@@ -1,7 +1,7 @@
 From db9cb5587de15d5f7e137efb5fbe4732b9d9cb5c Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Mon, 14 Dec 2026 22:40:23 -0800
-Subject: [PATCH 3/7] wifi: rtw89: sdio: add interrupts and receive
+Subject: [PATCH 3/7] WIP: wifi: rtw89: sdio: add interrupts and receive
 
 Enable the RX request interrupt and read received frames in the
 interrupt handler: read the pending length from R_AX_SDIO_RX_REQ_LEN,

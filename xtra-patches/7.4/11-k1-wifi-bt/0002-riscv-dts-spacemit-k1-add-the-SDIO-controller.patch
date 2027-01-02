@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Sat, 12 Dec 2026 22:10:09 +0000
-Subject: [PATCH 2/3] riscv: dts: spacemit: k1: add the SDIO controller
+Subject: [PATCH 2/3] WIP: riscv: dts: spacemit: k1: add the SDIO controller
 
 Add the second SDHCI controller and its MMC2 pins. Boards use it for an
 SDIO WiFi module.

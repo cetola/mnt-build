@@ -1,7 +1,7 @@
 From 531d33d22480acec8815986658f46ee511396885 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Mon, 14 Dec 2026 22:40:23 -0800
-Subject: [PATCH 4/7] wifi: rtw89: sdio: access PHY registers directly
+Subject: [PATCH 4/7] WIP: wifi: rtw89: sdio: access PHY registers directly
 
 The indirect window is needed only while the chip is off and for
 addresses a CMD53 cannot carry. Use direct accesses otherwise, and

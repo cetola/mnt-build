@@ -1,7 +1,7 @@
 From 5fed225aceb98e97ee78ed605dc7475aa151ca30 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Thu, 31 Dec 2026 10:19:20 -0800
-Subject: [PATCH] wifi: rtw89: skip RX filter write while powered off
+Subject: [PATCH] WIP: wifi: rtw89: skip RX filter write while powered off
 
 mac80211 can call rtw89_ops_configure_filter() while the chip is powered
 off after rtw89_enter_ips(), for instance when the interface is brought

@@ -1,7 +1,7 @@
 From fbcd11b49a649d88bdb855c375bda9a2a8bad60d Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Mon, 14 Dec 2026 22:40:23 -0800
-Subject: [PATCH 5/7] wifi: rtw89: sdio: add transmit
+Subject: [PATCH 5/7] WIP: wifi: rtw89: sdio: add transmit
 
 Frames and firmware commands go through per-channel queues. Data frames
 are sent at a fixed 6 Mbps for now, as the handshake gets no

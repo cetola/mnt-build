@@ -1,7 +1,7 @@
 From 7a36267d53dc7aac06623fd9501141aa4d775bcc Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Mon, 14 Dec 2026 22:40:23 -0800
-Subject: [PATCH 6/7] wifi: rtw89: sdio: send only handshake frames at a low
+Subject: [PATCH 6/7] WIP: wifi: rtw89: sdio: send only handshake frames at a low
  rate
 
 Data frames are sent at a fixed 6 Mbps, but only the handshake frames

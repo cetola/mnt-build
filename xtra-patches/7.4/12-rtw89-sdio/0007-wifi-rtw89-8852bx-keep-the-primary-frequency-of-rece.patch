@@ -1,7 +1,7 @@
 From 7e686feab67022f04bdd9c2842504e388d24a6b1 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Mon, 14 Dec 2026 22:40:23 -0800
-Subject: [PATCH 7/7] wifi: rtw89: 8852bx: keep the primary frequency of
+Subject: [PATCH 7/7] WIP: wifi: rtw89: 8852bx: keep the primary frequency of
  received frames
 
 A scan while connected on a 40 MHz channel stalls unicast receive. The

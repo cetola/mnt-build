@@ -1,7 +1,7 @@
 From 4a8dee71b971d5d8c2eaf610584c2721d8d9c3aa Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Fri, 1 Jan 2027 12:37:34 -0800
-Subject: [PATCH] riscv: dts: spacemit: k1-mnt-pocket-reform: add a framebuffer
+Subject: [PATCH] WIP: riscv: dts: spacemit: k1-mnt-pocket-reform: add a framebuffer
  node
 
 The bootloader fills in the mode and the address and enables the node, so

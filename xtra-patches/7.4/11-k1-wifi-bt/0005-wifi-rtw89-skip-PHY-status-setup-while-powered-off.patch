@@ -1,7 +1,7 @@
 From 605eac73c31c4fde47f257042983a1b2e20e3ac2 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Tue, 15 Dec 2026 15:10:09 -0800
-Subject: [PATCH] wifi: rtw89: skip PHY status setup while powered off
+Subject: [PATCH] WIP: wifi: rtw89: skip PHY status setup while powered off
 
 rtw89_ops_config() can power the chip off with rtw89_enter_ips() and
 then call rtw89_physts_parsing_init() for a monitor mode change in the

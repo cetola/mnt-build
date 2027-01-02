@@ -1,7 +1,7 @@
 From 4402af55b25ff9b0c1a722aea3014c629a258afb Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Mon, 14 Dec 2026 22:40:23 -0800
-Subject: [PATCH 1/7] wifi: rtw89: sdio: add SDIO support for the RTL8852BS
+Subject: [PATCH 1/7] WIP: wifi: rtw89: sdio: add SDIO support for the RTL8852BS
 
 rtw89 has no SDIO bus layer, so the RTL8852BS, an 8852B chip with an
 SDIO interface, cannot be used.

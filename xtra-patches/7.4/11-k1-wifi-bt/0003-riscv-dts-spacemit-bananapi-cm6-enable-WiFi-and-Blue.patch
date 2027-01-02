@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Sat, 12 Dec 2026 22:10:09 +0000
-Subject: [PATCH 3/3] riscv: dts: spacemit: bananapi-cm6: enable WiFi and
+Subject: [PATCH 3/3] WIP: riscv: dts: spacemit: bananapi-cm6: enable WiFi and
  Bluetooth
 
 The module carries an RTL8852BS with WiFi on SDIO and Bluetooth on UART2.

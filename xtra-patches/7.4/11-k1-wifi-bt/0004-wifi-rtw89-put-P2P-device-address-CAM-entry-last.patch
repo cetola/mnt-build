@@ -1,7 +1,7 @@
 From 321be72b61ee5f040a05768ff09ed54b7181c8d0 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Mon, 14 Dec 2026 23:47:10 +0000
-Subject: [PATCH] wifi: rtw89: put P2P-device address CAM entry last
+Subject: [PATCH] WIP: wifi: rtw89: put P2P-device address CAM entry last
 
 Not for upstream yet: only tested with out-of-tree SDIO support.
 

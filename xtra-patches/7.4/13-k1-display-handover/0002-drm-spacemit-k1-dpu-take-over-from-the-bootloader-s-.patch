@@ -1,7 +1,7 @@
 From f3e813f0981011896ec64f14fd4bd1c94c084b63 Mon Sep 17 00:00:00 2001
 From: Stephano Cetola <stephano@cetola.net>
 Date: Fri, 1 Jan 2027 12:37:34 -0800
-Subject: [PATCH] drm/spacemit: k1-dpu: take over from the bootloader's
+Subject: [PATCH] WIP: drm/spacemit: k1-dpu: take over from the bootloader's
  framebuffer
 
 The bootloader can leave the display on and describe it as a
